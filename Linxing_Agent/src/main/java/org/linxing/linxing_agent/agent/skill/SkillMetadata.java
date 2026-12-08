@@ -38,12 +38,14 @@ public class SkillMetadata {
     private List<String> toolNames;
 
     /**
-     * 技能文件在磁盘上的绝对路径（如 .../skills/design.md）
+     * 技能文件相对技能根目录的路径（如 {@code exam/exam.md}）。
+     * <p>存相对路径而非磁盘绝对路径，使同一份元数据在文件系统与 fat jar 两种来源下通用。
      */
-    private String skillFilePath;
+    private String skillRelativePath;
 
     /**
-     * 技能文件所在目录在磁盘上的绝对路径（用于定位 references/assets）
+     * 技能文件所在目录相对技能根目录的路径（如 {@code exam}，根目录下的技能为空串），
+     * 用于定位 references/assets。
      */
-    private String skillDirPath;
+    private String skillDirRelative;
 }

@@ -5,71 +5,77 @@ import org.springframework.stereotype.Component;
 import org.yaml.snakeyaml.Yaml;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.DirectoryStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
 /**
- * Skill 文件解析器
- * 负责从磁盘递归扫描 skills 目录下所有 .md 文件，解析 YAML frontmatter 和 Markdown 正文。
- * 同时扫描技能文件所在目录下的 references/ 和 assets/ 子目录，收集资源文件列表。
+ * Skill 文件解析器。
+ *
+ * <p>只负责解析（frontmatter + Markdown 正文 + 资源清单），不关心文件来自磁盘还是 fat jar——
+ * 具体读取统一交给 {@link SkillSource}，因此同一套逻辑在 IDE、{@code spring-boot:run}、
+ * {@code java -jar} 三种形态下行为一致。
  */
 @Slf4j
 @Component
 public class SkillLoader {
 
-    private static final String SKILL_FILE_SUFFIX = ".md";
     private static final String FRONTMATTER_DELIMITER = "---";
+
+    /** 技能目录下约定收集的资源子目录 */
+    private static final List<String> RESOURCE_SUB_DIRS = List.of("references", "assets");
 
     private final Yaml yaml = new Yaml();
 
     /**
-     * 递归扫描 skills 目录下所有 .md 文件，解析每个文件的 frontmatter
+     * 递归扫描技能根目录下所有 .md 文件，解析 frontmatter 生成 Phase 1 元数据。
      *
-     * @param skillsBasePath skills 根目录路径
-     * @return 所有技能的 Phase 1 元数据列表
+     * @param source 技能文件来源
+     * @return 所有技能的元数据列表
      */
-    public List<SkillMetadata> scanAllMetadata(Path skillsBasePath) {
-        if (!Files.isDirectory(skillsBasePath)) {
-            log.warn("[SkillLoader] skills 目录不存在: {}", skillsBasePath);
-            return Collections.emptyList();
+    public List<SkillMetadata> scanAllMetadata(SkillSource source) {
+        List<String> relativePaths;
+        try {
+            relativePaths = source.listSkillFiles();
+        } catch (IOException e) {
+            log.error("[SkillLoader] 扫描技能目录失败: {}", source.describe(), e);
+            return List.of();
+        }
+        if (relativePaths.isEmpty()) {
+            log.warn("[SkillLoader] 技能目录下未找到任何 .md 文件: {}", source.describe());
+            return List.of();
         }
 
         List<SkillMetadata> result = new ArrayList<>();
-        try {
-            Files.walk(skillsBasePath)
-                    .filter(Files::isRegularFile)
-                    .filter(p -> p.toString().endsWith(SKILL_FILE_SUFFIX))
-                    .forEach(skillFile -> {
-                        try {
-                            SkillMetadata metadata = parseMetadata(skillFile);
-                            if (metadata != null) {
-                                result.add(metadata);
-                                log.info("[SkillLoader] 加载技能元数据: [{}] from {}", metadata.getName(), skillFile.getFileName());
-                            }
-                        } catch (Exception e) {
-                            log.error("[SkillLoader] 解析技能文件失败: {}", skillFile, e);
-                        }
-                    });
-        } catch (IOException e) {
-            log.error("[SkillLoader] 扫描 skills 目录失败: {}", skillsBasePath, e);
+        for (String relativePath : relativePaths) {
+            try {
+                String content = source.readText(relativePath);
+                if (content == null) {
+                    log.warn("[SkillLoader] 技能文件读取为空，跳过: {} ({})", relativePath, source.describe());
+                    continue;
+                }
+                SkillMetadata metadata = parseMetadata(relativePath, content);
+                if (metadata != null) {
+                    result.add(metadata);
+                    log.info("[SkillLoader] 加载技能元数据: [{}] from {}", metadata.getName(), relativePath);
+                }
+            } catch (Exception e) {
+                log.error("[SkillLoader] 解析技能文件失败: {}", relativePath, e);
+            }
         }
         return result;
     }
 
     /**
-     * 解析单个 skill 文件的 frontmatter，生成 Phase 1 元数据
+     * 解析单个技能文件的 frontmatter，生成 Phase 1 元数据。
+     *
+     * @param relativePath 相对技能根目录的路径（如 {@code exam/exam.md}）
+     * @param content      文件全文
      */
-    private SkillMetadata parseMetadata(Path skillFile) throws IOException {
-        String content = Files.readString(skillFile, StandardCharsets.UTF_8);
+    private SkillMetadata parseMetadata(String relativePath, String content) {
         Map<String, Object> frontmatter = parseFrontmatter(content);
         if (frontmatter == null) {
-            log.debug("[SkillLoader] 文件缺少 frontmatter，跳过: {}", skillFile);
+            log.debug("[SkillLoader] 文件缺少 frontmatter，跳过: {}", relativePath);
             return null;
         }
 
@@ -79,86 +85,83 @@ public class SkillLoader {
         List<String> toolNames = getStringList(frontmatter, "tool_names");
 
         if (name == null || name.isBlank()) {
-            log.warn("[SkillLoader] 文件缺少 name 字段: {}", skillFile);
+            log.warn("[SkillLoader] 文件缺少 name 字段: {}", relativePath);
             return null;
         }
         if (description == null || description.isBlank()) {
-            log.warn("[SkillLoader] 文件缺少 description 字段: {}", skillFile);
+            log.warn("[SkillLoader] 文件缺少 description 字段: {}", relativePath);
             return null;
         }
 
-        Path skillDir = skillFile.getParent();
         return SkillMetadata.builder()
                 .name(name.trim())
                 .description(description.trim())
                 .displayName(displayName != null && !displayName.isBlank() ? displayName.trim() : name.trim())
                 .toolNames(toolNames != null ? toolNames : List.of())
-                .skillFilePath(skillFile.toAbsolutePath().toString())
-                .skillDirPath(skillDir.toAbsolutePath().toString())
+                .skillRelativePath(relativePath)
+                .skillDirRelative(parentDir(relativePath))
                 .build();
     }
 
     /**
-     * 从磁盘读取 skill 文件正文（Phase 2），并收集资源文件列表
-     *
-     * @param metadata 技能元数据（含 skillFilePath 和 skillDirPath）
-     * @return 技能指令
+     * 读取技能正文（Phase 2），并收集 references/ 与 assets/ 下的资源文件清单。
      */
-    public SkillInstructions loadInstructions(SkillMetadata metadata) {
-        Path skillFile = Path.of(metadata.getSkillFilePath());
-
-        if (!Files.exists(skillFile)) {
-            log.warn("[SkillLoader] 技能文件不存在: {}", skillFile);
-            return SkillInstructions.builder()
-                    .name(metadata.getName())
-                    .instructions("")
-                    .toolNames(metadata.getToolNames())
-                    .resourcePaths(List.of())
-                    .build();
-        }
-
+    public SkillInstructions loadInstructions(SkillMetadata metadata, SkillSource source) {
+        String content;
         try {
-            String content = Files.readString(skillFile, StandardCharsets.UTF_8);
-            String body = extractBody(content);
-            Path skillDir = Path.of(metadata.getSkillDirPath());
-            List<String> resourcePaths = scanResources(skillDir);
-
-            return SkillInstructions.builder()
-                    .name(metadata.getName())
-                    .instructions(body)
-                    .toolNames(metadata.getToolNames())
-                    .resourcePaths(resourcePaths)
-                    .build();
+            content = source.readText(metadata.getSkillRelativePath());
         } catch (IOException e) {
-            log.error("[SkillLoader] 读取技能文件正文失败: {}", skillFile, e);
-            return SkillInstructions.builder()
-                    .name(metadata.getName())
-                    .instructions("")
-                    .toolNames(metadata.getToolNames())
-                    .resourcePaths(List.of())
-                    .build();
+            log.error("[SkillLoader] 读取技能文件失败: {} ({})",
+                    metadata.getSkillRelativePath(), source.describe(), e);
+            content = null;
         }
+        if (content == null) {
+            log.warn("[SkillLoader] 技能文件不存在: {} ({})",
+                    metadata.getSkillRelativePath(), source.describe());
+            return emptyInstructions(metadata);
+        }
+
+        return SkillInstructions.builder()
+                .name(metadata.getName())
+                .instructions(extractBody(content))
+                .toolNames(metadata.getToolNames())
+                .resourcePaths(scanResources(source, metadata.getSkillDirRelative()))
+                .build();
     }
 
     /**
-     * 加载技能的参考资源文件（Phase 3）
+     * 加载技能的参考资源文件（Phase 3）。
      *
-     * @param metadata     技能元数据
-     * @param relativePath 资源文件相对路径（如 references/question-types.md）
-     * @return 资源文件内容，失败返回 null
+     * @param relativePath 相对**技能目录**的路径（如 {@code references/question-types.md}）
+     * @return 资源文件内容，不存在或读取失败返回 null
      */
-    public String loadResource(SkillMetadata metadata, String relativePath) {
-        Path resourcePath = Path.of(metadata.getSkillDirPath()).resolve(relativePath);
-        if (!Files.exists(resourcePath)) {
-            log.warn("[SkillLoader] 资源文件不存在: {}", resourcePath);
+    public String loadResource(SkillMetadata metadata, String relativePath, SkillSource source) {
+        if (relativePath == null || relativePath.isBlank() || relativePath.contains("..")) {
+            log.warn("[SkillLoader] 非法资源路径: {}", relativePath);
             return null;
         }
+        String fullPath = metadata.getSkillDirRelative().isBlank()
+                ? relativePath
+                : metadata.getSkillDirRelative() + "/" + relativePath;
         try {
-            return Files.readString(resourcePath, StandardCharsets.UTF_8);
+            String content = source.readText(fullPath);
+            if (content == null) {
+                log.warn("[SkillLoader] 资源文件不存在: {} ({})", fullPath, source.describe());
+            }
+            return content;
         } catch (IOException e) {
-            log.error("[SkillLoader] 读取资源文件失败: {}", resourcePath, e);
+            log.error("[SkillLoader] 读取资源文件失败: {} ({})", fullPath, source.describe(), e);
             return null;
         }
+    }
+
+    private SkillInstructions emptyInstructions(SkillMetadata metadata) {
+        return SkillInstructions.builder()
+                .name(metadata.getName())
+                .instructions("")
+                .toolNames(metadata.getToolNames())
+                .resourcePaths(List.of())
+                .build();
     }
 
     /**
@@ -193,54 +196,42 @@ public class SkillLoader {
         if (end < 0) {
             return trimmed;
         }
-        String body = trimmed.substring(end + FRONTMATTER_DELIMITER.length()).trim();
-        return body;
+        return trimmed.substring(end + FRONTMATTER_DELIMITER.length()).trim();
     }
 
     /**
-     * 扫描技能目录下的 references/ 和 assets/ 子目录，收集资源文件相对路径
+     * 扫描技能目录下的 references/ 与 assets/ 子目录，收集相对技能目录的资源路径
      */
-    private List<String> scanResources(Path skillDir) {
+    private List<String> scanResources(SkillSource source, String skillDirRelative) {
         List<String> resources = new ArrayList<>();
-        scanSubDir(skillDir, "references", resources);
-        scanSubDir(skillDir, "assets", resources);
+        for (String subDir : RESOURCE_SUB_DIRS) {
+            try {
+                resources.addAll(source.listSubDirFiles(skillDirRelative, subDir));
+            } catch (IOException e) {
+                log.warn("[SkillLoader] 扫描资源目录失败: {}/{} ({})", skillDirRelative, subDir, source.describe(), e);
+            }
+        }
         return resources;
     }
 
-    private void scanSubDir(Path skillDir, String subDirName, List<String> resources) {
-        Path subDir = skillDir.resolve(subDirName);
-        if (!Files.isDirectory(subDir)) {
-            return;
-        }
-        try (DirectoryStream<Path> stream = Files.newDirectoryStream(subDir)) {
-            for (Path file : stream) {
-                if (Files.isRegularFile(file)) {
-                    resources.add(subDirName + "/" + file.getFileName().toString());
-                }
-            }
-        } catch (IOException e) {
-            log.warn("[SkillLoader] 扫描资源目录失败: {}", subDir, e);
-        }
+    /** 相对路径的父目录；位于根目录时返回空串 */
+    private static String parentDir(String relativePath) {
+        int index = relativePath.lastIndexOf('/');
+        return index < 0 ? "" : relativePath.substring(0, index);
     }
 
-    @SuppressWarnings("unchecked")
     private String getString(Map<String, Object> frontmatter, String key) {
         Object value = frontmatter.get(key);
-        if (value instanceof String) {
-            return (String) value;
-        }
-        return null;
+        return value instanceof String ? (String) value : null;
     }
 
-    @SuppressWarnings("unchecked")
     private List<String> getStringList(Map<String, Object> frontmatter, String key) {
         Object value = frontmatter.get(key);
-        if (value instanceof List) {
-            List<?> list = (List<?>) value;
+        if (value instanceof List<?> list) {
             List<String> result = new ArrayList<>();
             for (Object item : list) {
-                if (item instanceof String) {
-                    result.add((String) item);
+                if (item instanceof String s) {
+                    result.add(s);
                 }
             }
             return result;

@@ -94,17 +94,17 @@ rag:
     # OpenAI 兼容 /v1/embeddings（langchain4j OpenAiEmbeddingModel）
     embedding:
       enabled: ${RAG_API_EMBEDDING_ENABLED:false}
-      base-url: ${RAG_API_EMBEDDING_BASE_URL}
+      base-url: ${RAG_API_EMBEDDING_BASE_URL:}
       api-key: ${RAG_API_EMBEDDING_API_KEY:}
-      model: ${RAG_API_EMBEDDING_MODEL}
+      model: ${RAG_API_EMBEDDING_MODEL:}
       timeout-seconds: ${RAG_API_EMBEDDING_TIMEOUT:120}
       max-retries: ${RAG_API_EMBEDDING_MAX_RETRIES:2}
     # /v1/rerank（Cohere/Jina 兼容，响应 results[].relevance_score 已归一化 [0,1]）
     reranker:
       enabled: ${RAG_API_RERANKER_ENABLED:false}
-      base-url: ${RAG_API_RERANKER_BASE_URL}
+      base-url: ${RAG_API_RERANKER_BASE_URL:}
       api-key: ${RAG_API_RERANKER_API_KEY:}
-      model: ${RAG_API_RERANKER_MODEL3}
+      model: ${RAG_API_RERANKER_MODEL:}
       batch-size: ${RAG_API_RERANKER_BATCH_SIZE:8}
       timeout-seconds: ${RAG_API_RERANKER_TIMEOUT:120}
       max-retries: ${RAG_API_RERANKER_MAX_RETRIES:2}
@@ -134,7 +134,7 @@ rag:
       max-neighbor-chars: ${RAG_SEMANTIC_MAX_NEIGHBOR_CHARS:200}
 
 cors:
-  allowed-origins: http://localhost:3000
+  allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000}
 
 jwt:
   secret-key: ${JWT_SECRET_KEY:}
@@ -193,9 +193,9 @@ langfuse:
   enabled: ${LANGFUSE_ENABLED:false}
   # OTLP HTTP 端点。注意：Java SDK 程序化 setEndpoint() 不自动追加信号路径（环境变量自动装配才会），
   # 而 Langfuse 只服务完整路径 .../api/public/otel/v1/traces；base 形式 .../api/public/otel 直 POST 会 404。
-  endpoint: ${LANGFUSE_ENDPOINT}
-  public-key: ${LANGFUSE_PUBLIC_KEY}
-  secret-key: ${LANGFUSE_SECRET_KEY}
+  endpoint: ${LANGFUSE_ENDPOINT:}
+  public-key: ${LANGFUSE_PUBLIC_KEY:}
+  secret-key: ${LANGFUSE_SECRET_KEY:}
   environment: ${LANGFUSE_ENVIRONMENT:dev}
   version: ${LANGFUSE_VERSION:0.0.1-SNAPSHOT}
   trace-offline-calls: ${LANGFUSE_TRACE_OFFLINE_CALLS:false}

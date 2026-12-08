@@ -108,11 +108,8 @@
             <version>1.13.0-beta23</version>
         </dependency>
 
-        <!-- ==================== 嵌入模型：BGE ==================== -->
-        <dependency>
-            <groupId>dev.langchain4j</groupId>
-            <artifactId>langchain4j-embeddings-bge-small-zh-v15</artifactId>
-        </dependency>
+        <!-- 本地 BGE 嵌入模型依赖已移除（20261208）：已改调硅基流动 /v1/embeddings API，
+             该依赖会打包 55MB 模型 + 18MB tokenizers + 93MB onnxruntime，且无任何代码引用 -->
 
         <!-- ==================== 向量数据库：pgvector ==================== -->
         <dependency>
@@ -154,11 +151,7 @@
             <artifactId>langchain4j-agentic</artifactId>
         </dependency>
 
-        <!-- ==================== 本地 Cross-Encoder 重排序 (ONNX) ==================== -->
-        <dependency>
-            <groupId>dev.langchain4j</groupId>
-            <artifactId>langchain4j-onnx-scoring</artifactId>
-        </dependency>
+        <!-- 本地 ONNX Cross-Encoder 重排序依赖已移除（20261208）：已改调硅基流动 /v1/rerank API -->
 
         <!-- ==================== JWT 认证 ==================== -->
         <dependency>

@@ -20,6 +20,7 @@ import org.linxing.linxing_agent.agent.tool.Tool;
 import org.linxing.linxing_agent.agent.tool.ToolCallRequest;
 import org.linxing.linxing_agent.agent.tool.ToolCallResult;
 import org.linxing.linxing_agent.agent.tool.impl.jsoncontainer.JsonContainerStore;
+import org.linxing.linxing_agent.agent.utils.AnswerLinkNormalizer;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -170,6 +171,9 @@ public class SaveStudyPlanTool implements Tool {
 
             // 统一调用 StudyPlanService（校验 + 持久化）
             Integer planId = studyPlanService.parseAndSave(userId, planRoot, strategy);
+
+            // 登记本轮保存的计划 ID：回答末尾的计划链接由 ChatServiceImpl 统一补全
+            AnswerLinkNormalizer.rememberPlanId(context, planId);
 
             Map<String, Object> result = new LinkedHashMap<>();
             result.put("planId", planId);

@@ -45,10 +45,16 @@ tool_names:
 
 ## 结果处理
 
-- `planSaved=true`：回复"已生成《标题》，共 N 个阶段。[查看计划](/study-plan?planId={planId})"，不要在回答中重复计划正文。
-- `examSaved=true`：补充"已生成关联测验（N 题），[去测验](/exam?examId={examId})"。
+- `planSaved=true`：回复"已生成《标题》，共 N 个阶段。[查看计划](/study-plan/{planId})"，不要在回答中重复计划正文。
+- `examSaved=true`：补充"已生成关联测验（N 题），[去做测验](/quiz/{examId})"。
 - `clarificationTimedOut=true`：说明"未收到补充信息，已按现有信息生成初版"。
 - `planSaved=false`：根据 `error` 说明失败原因。计划成功但 `examSaved=false` 时，说明测验生成失败、计划已保存。
+
+## 站内链接
+
+- 计划链接固定为 `/study-plan/{planId}`，测验链接固定为 `/quiz/{examId}`，只能使用这两种路径形态。
+- 花括号是占位符：必须替换为工具结果中的 `planId` / `examId` 数字。不要原样输出 `{planId}`，也不要使用 `/study-plan?planId=`、`/exam?examId=` 等旧路径。
+- 工具结果没有对应 ID 时不要编造链接，直接省略链接。
 
 ## 注意
 

@@ -13,7 +13,7 @@
           <span>对话树</span>
         </button>
       </div>
-      <div class="chat-messages" ref="messagesContainer">
+      <div class="chat-messages" ref="messagesContainer" @click="onAnswerLinkClick" @scroll.passive="onMessagesScroll">
         <template v-for="item in allMessages" :key="item.id">
           <div class="message-row" :data-msg-id="item.id">
             <div :class="['message', item.role]">
@@ -535,12 +535,56 @@ import { chatSessionStore } from '@/stores/agent/chatSessionStore'
 import { useMarkdownRenderer } from '@/composables/useMarkdownRenderer'
 
 const { renderToHtml } = useMarkdownRenderer()
-// 自定义链接占位：在 markdown 渲染前把内部跳转链接（测验/学习计划）替换为占位符，
-// 渲染完成后再还原为可点击 span，避免被 markdown-it 转义或破坏。
-const EXAM_LINK_PLACEHOLDER = (id, label) => `PH_EXAM_${id}_${label}_EXAM_PH`
-const PLAN_LINK_PLACEHOLDER = (id, label) => `PH_PLAN_${id}_${label}_PLAN_PH`
-const EXAM_LINK_RE = /PH_EXAM_(\d+)_(.+?)_EXAM_PH/g
-const PLAN_LINK_RE = /PH_PLAN_(\d+)_(.+?)_PLAN_PH/g
+
+// 站内跳转链接（学习计划 / 测验）：markdown 渲染前把链接目标替换为占位符，
+// 渲染完成后再还原为带 data-* 属性的 span，点击统一由 .chat-messages 委托处理。
+// 不使用内联 onclick——内联事件处理器在部分部署环境的 CSP 下会被拦截，会表现为"链接点了没反应"。
+// LLM 输出的链接形态不稳定，这里尽量放宽：/study-plan/12、/study-plan?planId=12、
+// /quiz/12、/exam?examId=12，以及带协议域名的完整 URL、多余前导斜杠与尾随斜杠。
+// 首位分组匹配图片语法的 "!"，命中时原样跳过，避免把 ![图片](...) 误当普通链接。
+const LINK_MASK_RE = /(!?)\[([^\]\n]+)\]\(\s*([^)\s]+)\s*\)/g
+const LINK_MASK_HTML_RE = /<a href="LINXINGLINK(\d+)LINXINGEND"[^>]*>([\s\S]*?)<\/a>/g
+const LINK_MASK_TOKEN = (idx) => `LINXINGLINK${idx}LINXINGEND`
+
+// 去掉协议 + 域名 + 前导斜杠，得到站内路由路径（含 query），用于内部链接识别
+function internalLinkPath(dest) {
+  if (!dest) return ''
+  let path = String(dest).trim()
+  if (/^(mailto:|tel:|javascript:|data:)/i.test(path)) return ''
+  path = path.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]+/i, '')
+  return path.replace(/^\/+/, '')
+}
+
+function internalRouteKind(path) {
+  const lower = String(path || '').toLowerCase()
+  const hit = (name) => lower === name || lower.startsWith(name + '/') || lower.startsWith(name + '?')
+  if (hit('study-plan') || hit('study_plan') || hit('plan')) return 'plan'
+  if (hit('quiz') || hit('exam')) return 'exam'
+  return null
+}
+
+// 解析站内跳转目标：返回 { kind: 'plan' | 'exam', id }，非站内链接或无法解析 id 时返回 null
+function parseInternalTarget(dest) {
+  const path = internalLinkPath(dest)
+  if (!path) return null
+  const kind = internalRouteKind(path)
+  if (!kind) return null
+  const pattern = kind === 'plan'
+    ? [/^(?:study-plan|study_plan|plan)\/(\d+)(?:[/?#].*)?$/i, /\bplanId=(\d+)/i]
+    : [/^(?:quiz|exam)\/(\d+)(?:[/?#].*)?$/i, /\bexamId=(\d+)/i]
+  for (const re of pattern) {
+    const m = path.match(re)
+    if (m) return { kind, id: m[1] }
+  }
+  return null
+}
+
+// 是否为站内路由但 id 缺失/写成占位符（如 /study-plan?planId={planId}）：
+// 这类残链必须降级为纯文本，否则点击会跳到一个不存在的地址
+function isBrokenInternalLink(dest) {
+  const path = internalLinkPath(dest)
+  return !!path && !!internalRouteKind(path)
+}
 
 export default {
   name: 'ChatPanel',
@@ -589,6 +633,10 @@ export default {
       // 两个窗口各自独立追踪：stepBody 对应"思考过程"，answerBody 对应"回答"。
       stepPinned: true,
       answerPinned: true,
+      // 主消息窗口贴底跟随状态：Agent 执行期间步骤事件/心跳每秒推送一次，
+      // 若每次都强制滚到底，用户（以及需要回看的澄清输入框）将无法上划。
+      // 因此只在窗口处于底部附近时跟随，上划离开底部后暂停，滚回底部自动恢复。
+      messagesPinned: true,
       // 0726 改造：tool_call 入参摘要展开/折叠状态，key 由 stepId/stepNumber 派生
       toolArgExpandedMap: {}
     }
@@ -739,16 +787,10 @@ export default {
       this.question = pending
       this.$nextTick(() => this.sendQuestion())
     }
-    window.__examLinkClick = (examId) => {
-      this.$router.push({ name: 'ExamDetail', params: { examId } })
-    }
-    window.__studyPlanLinkClick = (planId) => {
-      this.$router.push({ name: 'StudyPlanDetail', params: { planId } })
-    }
   },
   beforeUnmount() {
-    delete window.__examLinkClick
-    delete window.__studyPlanLinkClick
+    if (this.flushTimer) clearTimeout(this.flushTimer)
+    if (this.renderTimer) clearTimeout(this.renderTimer)
   },
   methods: {
     async fetchSessions() {
@@ -794,6 +836,8 @@ export default {
         chatSessionStore.startNewChat()
         this.$router.replace('/chat/home')
       }
+      // 切换会话/首次加载历史：重置贴底状态并定位到最新消息
+      this.messagesPinned = true
       this.$nextTick(() => this.scrollToBottom())
     },
 
@@ -817,6 +861,8 @@ export default {
       // 新一轮流式开始，两个窗口默认贴底跟随最新内容
       this.stepPinned = true
       this.answerPinned = true
+      // 主消息窗口：新一轮请求开始时恢复贴底跟随（用户刚完成上一条消息的发送动作）
+      this.messagesPinned = true
       if (this.flushTimer) {
         clearTimeout(this.flushTimer)
         this.flushTimer = null
@@ -841,6 +887,8 @@ export default {
       this.resetStreamState()
 
       this.tempUserMsg = { content: q }
+      // 用户主动发问：无条件回到最新消息，并恢复贴底跟随
+      this.messagesPinned = true
       this.$nextTick(() => this.scrollToBottom())
 
       // 聊天页进来时 activeSessionId 必由路由 params 给定，会话已存在，无需在此创建。
@@ -981,7 +1029,8 @@ export default {
 
           vm.$nextTick(() => {
             vm.scrollStreamingToBottom()
-            vm.scrollToBottom()
+            // 仅当主窗口处于底部附近时跟随；用户上划查看历史或澄清输入框时不被拉回底部
+            vm.followBottom()
           })
         },
         onStream(data) {
@@ -1041,7 +1090,7 @@ export default {
           chatTreeStore.state.messages.push(userMsg, assistantMsg)
           chatTreeStore.setActiveLeaf(assistantMsg.id)
 
-          vm.$nextTick(() => vm.scrollToBottom())
+          vm.$nextTick(() => vm.followBottom())
           // 回答结束：无论流式期间用户是否上划查看过历史，"回答"窗口主动跳到最底部
           // 展示完整内容（kimi/智谱清言/deepseek 完成后自动滚到底的体验）。
           // 由于此时模板尚未把 streamingText 切回 formatAnswer 渲染，需在下一帧再次拉到底。
@@ -1071,7 +1120,7 @@ export default {
             sources: '[]',
             parentId: null
           })
-          vm.$nextTick(() => vm.scrollToBottom())
+          vm.$nextTick(() => vm.followBottom())
         },
         onDone() {
           vm.tempUserMsg = null
@@ -1085,7 +1134,7 @@ export default {
             // 与 scrollToBottom 同理走 rAF 双帧，等 isStreaming=false 触发的面板分支切换
             // 完成浏览器 reflow 后再设 scrollTop，避免被后续重排冲掉。
             vm.pinStreamingPanelsToBottom()
-            vm.scrollToBottom()
+            vm.followBottom()
           })
           // 首轮回答完成后触发 AI 自动命名（KIMI 风格）。
           // 关键：必须先 await 命名落库，再 fetchSessions 拉列表，否则两者并发时
@@ -1708,7 +1757,7 @@ export default {
         }
         this.$nextTick(() => {
           this.scrollStreamingToBottom()
-          this.scrollToBottom()
+          this.followBottom()
         })
       }
       this.flushTimer = null
@@ -1848,29 +1897,54 @@ export default {
     },
     formatAnswer(text) {
       if (!text) return ''
-      // 先把内部跳转链接替换为占位符，躲过 markdown 转义
-      let masked = text.replace(
-        /\[([^\]]+)\]\(\/quiz\/(\d+)\)/g,
-        (_, label, id) => EXAM_LINK_PLACEHOLDER(id, label)
-      )
-      masked = masked.replace(
-        /\[([^\]]+)\]\(\/study-plan\?planId=(\d+)\)/g,
-        (_, label, id) => PLAN_LINK_PLACEHOLDER(id, label)
-      )
+      // 先把站内跳转链接的目标替换为占位符，躲过 markdown 渲染与转义；
+      // 标签部分原样保留，让 markdown 行内格式（如加粗）正常生效。
+      const targets = []
+      const masked = text.replace(LINK_MASK_RE, (whole, bang, label, dest) => {
+        if (bang) return whole
+        const target = parseInternalTarget(dest)
+        if (target) {
+          targets.push(target)
+          return `[${label}](${LINK_MASK_TOKEN(targets.length - 1)})`
+        }
+        // id 缺失或仍是 {planId} 占位符：降级为纯文本，避免跳转到不存在的地址
+        if (isBrokenInternalLink(dest)) return label
+        return whole
+      })
       // markdown 渲染
       let html = renderToHtml(masked)
-      // 还原为可点击 span
-      html = html.replace(
-        EXAM_LINK_RE,
-        (_, id, label) =>
-          `<span class="exam-link" data-exam-id="${id}" onclick="window.__examLinkClick&&window.__examLinkClick(${id})">${label}</span>`
-      )
-      html = html.replace(
-        PLAN_LINK_RE,
-        (_, id, label) =>
-          `<span class="exam-link" data-plan-id="${id}" onclick="window.__studyPlanLinkClick&&window.__studyPlanLinkClick(${id})">${label}</span>`
-      )
+      // 还原为可点击 span（点击由 onAnswerLinkClick 统一委托，不使用内联 onclick）
+      html = html.replace(LINK_MASK_HTML_RE, (_, idx, inner) => {
+        const target = targets[Number(idx)]
+        return `<span class="exam-link" data-internal-kind="${target.kind}" data-internal-id="${target.id}">${inner}</span>`
+      })
       return html
+    },
+
+    // 回答内的链接点击委托：站内跳转（学习计划/测验）走前端路由，
+    // 兜底识别未被占位符转换的站内 <a>（如历史消息里的旧链接形态），避免整页刷新。
+    onAnswerLinkClick(e) {
+      const el = e.target && e.target.closest ? e.target.closest('[data-internal-kind]') : null
+      if (el) {
+        e.preventDefault()
+        this.openInternalTarget(el.dataset.internalKind, el.dataset.internalId)
+        return
+      }
+      const anchor = e.target && e.target.closest ? e.target.closest('a') : null
+      if (!anchor) return
+      const target = parseInternalTarget(anchor.getAttribute('href') || '')
+      if (!target) return
+      e.preventDefault()
+      this.openInternalTarget(target.kind, target.id)
+    },
+
+    openInternalTarget(kind, id) {
+      if (!id) return
+      if (kind === 'plan') {
+        this.$router.push({ name: 'StudyPlanDetail', params: { planId: id } })
+      } else if (kind === 'exam') {
+        this.$router.push({ name: 'ExamDetail', params: { examId: id } })
+      }
     },
     // 滚动主消息列表到底部。
     // 回答完毕时 onResult→onDone 会连续触发多次 DOM 重排（正式消息入列、tempUserMsg 移除、
@@ -1886,6 +1960,27 @@ export default {
         }
       }
       requestAnimationFrame(() => requestAnimationFrame(apply))
+    },
+
+    // 主消息窗口滚动监听：上划离开底部即暂停贴底跟随，滚回底部附近自动恢复。
+    // 与思考/回答两个内层窗口各自独立，互不影响。
+    onMessagesScroll(e) {
+      this.messagesPinned = this.isNearBottom(e.target, 80)
+    },
+
+    // 贴底跟随（流式 token、步骤事件、心跳期间使用）：仅在主窗口处于底部附近时滚到底部。
+    // Agent 工作时心跳每秒一次，若无条件滚到底，窗口会被"锁死"在底部、无法上划回看
+    // 历史内容和 HumanInTheLoop 澄清输入框。
+    followBottom() {
+      if (!this.messagesPinned) return
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        // 双帧等待期间用户可能已经上划，按最新状态再判定一次
+        if (!this.messagesPinned) return
+        const container = this.$refs.messagesContainer
+        if (container) {
+          container.scrollTop = container.scrollHeight
+        }
+      }))
     },
 
     // 精确定位到指定消息节点：对话树跳转时使用，取代原来固定的滚到底部。
@@ -2140,21 +2235,65 @@ export default {
   overflow-x: auto;
 }
 
-.exam-link {
-  display: inline-block;
-  margin: 4px 2px;
-  padding: 4px 12px;
-  background: #b8763d;
-  color: #fff;
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 500;
-  transition: background 0.2s;
+/* 回答内的普通外链：保证与正文有可辨识差异（主题色 + 下划线），
+   长链接允许折行，避免撑破气泡 */
+.answer :deep(a) {
+  color: #2f5b93;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
 }
 
-.exam-link:hover {
-  background: #a0682f;
+.answer :deep(a:hover) {
+  color: #b8763d;
+}
+
+/* 站内跳转链接（学习计划 / 测验）：由 formatAnswer 注入 v-html，
+   不受 scoped 属性包裹，必须用 :deep 才能命中，否则会渲染成普通文本、完全看不出可点击。
+   视觉上做成胶囊按钮，并用箭头 + hover 反馈明确"这是跳转动作"；
+   计划用暖棕、测验用蓝，便于扫读区分。 */
+.chat-messages :deep(.exam-link) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 8px 2px 0;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: #fbf3e8;
+  border: 1px solid #e6cfae;
+  color: #8f5a24;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.18s, border-color 0.18s, color 0.18s, box-shadow 0.18s, transform 0.18s;
+}
+
+.chat-messages :deep(.exam-link)::after {
+  content: '→';
+  font-size: 12px;
+  line-height: 1;
+  opacity: 0.65;
+}
+
+.chat-messages :deep(.exam-link[data-internal-kind='exam']) {
+  background: #eef3fb;
+  border-color: #c9d8ee;
+  color: #2f5b93;
+}
+
+.chat-messages :deep(.exam-link:hover) {
+  background: #b8763d;
+  border-color: #b8763d;
+  color: #fff;
+  transform: translateY(-1px);
+  box-shadow: 0 3px 10px rgba(184, 118, 61, 0.25);
+}
+
+.chat-messages :deep(.exam-link[data-internal-kind='exam']:hover) {
+  background: #2f5b93;
+  border-color: #2f5b93;
 }
 
 .sources {

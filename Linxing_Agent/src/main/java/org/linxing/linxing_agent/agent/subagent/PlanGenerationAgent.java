@@ -38,14 +38,16 @@ public interface PlanGenerationAgent {
             "  \"duration\": \"阶段时长\",\n" +
             "  \"objective\": \"阶段目标\",\n" +
             "  \"key_topics\": [\"知识点1\", \"知识点2\"],\n" +
-            "  \"resources\": [{\"name\": \"资源名\", \"url\": \"\"}],\n" +
+            "  \"resources\": [\"资源名（如书名、官方文档名）\", {\"name\": \"资源名\", \"url\": \"https://example.com/doc\"}],\n" +
             "  \"practice_tasks\": [\"任务1\"],\n" +
             "  \"milestones\": [\"里程碑1\"]\n" +
             "}\n\n" +
             "【约束】\n" +
             "1. phases 不能为空，每个 phase 必须有 title；阶段数 3-8 个。\n" +
             "2. key_topics / practice_tasks / milestones 必须是字符串数组。\n" +
-            "3. 所有字符串用双引号，不要单引号或尾随逗号。"
+            "3. resources 中 url 必须是真实可访问的 http(s) 链接；没有确定链接时只写资源名字符串，" +
+            "不要输出空 url、空对象或编造链接。\n" +
+            "4. 所有字符串用双引号，不要单引号或尾随逗号。"
     )
     String generatePlan(
             @V("topic") String topic,

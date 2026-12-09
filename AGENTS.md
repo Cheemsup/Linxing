@@ -54,6 +54,7 @@ Agent 驱动的个人学习平台 —— 自研 ReAct Agent 主循环 + `langcha
 | `agent/core/HumanInTheLoopFactory` | 阻塞式澄清 Agent 公共工厂，可复用 |
 | `agent/core/PendingClarificationRegistry` | HumanInTheLoop pending 状态管理：注册/完成/取消/超时自清理 |
 | `agent/adapter/SseChatAdapter` | SSE 流式响应适配器（超时 30 分钟，覆盖澄清等待）；含 requestId 幂等缓存（reset 后 retry 复用） |
+| `agent/utils/AnswerLinkNormalizer` | 回答内计划/测验链接规范化：以本轮 tool_result 的真实 planId/examId 为准，统一改写为 `/study-plan/{id}`、`/quiz/{id}`；回答缺链接时补齐、无法确定 ID 的残链降级为纯文本（`ChatServiceImpl` 落库前调用） |
 
 #### 工具与技能注册中心
 

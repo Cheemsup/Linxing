@@ -90,11 +90,25 @@ const routes = [
         component: ExamDetailView,
         meta: { title: '测验作答', requiresAuth: true }
       },
+      // 旧链接形态兜底：历史消息里残留的 /exam?examId=x 统一跳到测验详情
+      {
+        path: 'exam',
+        redirect: (to) => (to.query && to.query.examId)
+          ? { name: 'ExamDetail', params: { examId: String(to.query.examId) } }
+          : { name: 'Quiz' }
+      },
       {
         path: 'study-plan',
         name: 'StudyPlan',
         component: PlanListView,
         meta: { title: '学习计划', requiresAuth: true }
+      },
+      // 旧链接形态兜底：/plan?planId=x 统一跳到计划详情
+      {
+        path: 'plan',
+        redirect: (to) => (to.query && to.query.planId)
+          ? { name: 'StudyPlanDetail', params: { planId: String(to.query.planId) } }
+          : { name: 'StudyPlan' }
       },
       {
         path: 'study-plan/:planId',
@@ -115,6 +129,17 @@ const router = createRouter({
 
 router.beforeEach((to, from, next) => {
   document.title = to.meta.title ? `${to.meta.title} - 临星` : '临星'
+
+  // 兼容旧形态站内链接（历史消息里可能残留 /study-plan?planId=12、/quiz?examId=3）：
+  // 统一重定向到参数式路由，避免落到列表页。其余旧路径（/exam、/plan）由上方 redirect 路由处理。
+  if (to.query && to.query.planId && to.path === '/study-plan') {
+    next({ name: 'StudyPlanDetail', params: { planId: String(to.query.planId) }, replace: true })
+    return
+  }
+  if (to.query && to.query.examId && to.path === '/quiz') {
+    next({ name: 'ExamDetail', params: { examId: String(to.query.examId) }, replace: true })
+    return
+  }
 
   const isAuthenticated = authStore.isAuthenticated()
 

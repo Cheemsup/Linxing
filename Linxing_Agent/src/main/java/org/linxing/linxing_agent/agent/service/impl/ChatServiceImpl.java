@@ -19,6 +19,7 @@ import org.linxing.linxing_agent.agent.memory.window.recovery.HistoryRecoverySer
 import org.linxing.linxing_agent.agent.memory.window.recovery.RecoveredHistory;
 import org.linxing.linxing_agent.agent.memory.window.builder.ContextAssembly;
 import org.linxing.linxing_agent.agent.memory.window.builder.ContextBuilder;
+import org.linxing.linxing_agent.agent.utils.AnswerLinkNormalizer;
 import org.linxing.linxing_agent.agent.utils.SourceExtractor;
 import org.linxing.linxing_agent.rag.constant.OperationType;
 import org.linxing.linxing_agent.common.userInfoMaintainer.BaseContext;
@@ -186,6 +187,11 @@ public class ChatServiceImpl implements IChatService {
         OpenAiStreamingChatModel chatModel = llmManager.getStreamingModel(LlmType.CHAT_MODEL);//获取流式LLM对象
 
         AgentResult result = agentExecutor.execute(context, chatModel, listener);//执行Agent循环
+
+        //站内链接规范化：计划/测验的跳转链接由 LLM 写在回答里，形态不可靠（旧路径、完整 URL、
+        //未替换的 {planId} 占位符）。这里以本轮保存的真实 ID 为准做一次确定性修正，
+        //保证流式终态、落库消息、重进会话看到的链接都能正确跳转。
+        result.setAnswer(AnswerLinkNormalizer.normalize(result.getAnswer(), result.getSteps(), context));
 
         String sourcesJson = sourceExtractor.extractSourcesFromSteps(result.getSteps());//提取工具调用来源并序列化为JSON
 

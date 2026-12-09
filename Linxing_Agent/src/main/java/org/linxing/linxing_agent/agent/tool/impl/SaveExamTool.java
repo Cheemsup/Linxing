@@ -21,6 +21,7 @@ import org.linxing.linxing_agent.agent.tool.Tool;
 import org.linxing.linxing_agent.agent.tool.ToolCallRequest;
 import org.linxing.linxing_agent.agent.tool.ToolCallResult;
 import org.linxing.linxing_agent.agent.tool.impl.jsoncontainer.JsonContainerStore;
+import org.linxing.linxing_agent.agent.utils.AnswerLinkNormalizer;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -152,6 +153,9 @@ public class SaveExamTool implements Tool {
 
             // 统一调用 ExamService（校验 + 持久化）
             Integer examId = examService.parseAndSave(userId, examRoot, strategy);
+
+            // 登记本轮保存的测验 ID：回答末尾的测验链接由 ChatServiceImpl 统一补全
+            AnswerLinkNormalizer.rememberExamId(context, examId);
 
             Map<String, Object> result = new LinkedHashMap<>();
             result.put("examId", examId);

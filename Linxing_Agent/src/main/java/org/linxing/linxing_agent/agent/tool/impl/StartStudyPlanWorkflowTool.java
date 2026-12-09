@@ -12,6 +12,7 @@ import org.linxing.linxing_agent.agent.subagent.StudyPlanner;
 import org.linxing.linxing_agent.agent.tool.Tool;
 import org.linxing.linxing_agent.agent.tool.ToolCallRequest;
 import org.linxing.linxing_agent.agent.tool.ToolCallResult;
+import org.linxing.linxing_agent.agent.utils.AnswerLinkNormalizer;
 import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashMap;
@@ -124,6 +125,11 @@ public class StartStudyPlanWorkflowTool implements Tool {
             );
 
             // 构建返回结果
+            // 链接补全：把本轮实际保存的 ID 登记到请求上下文，回答末尾的计划/测验链接
+            // 由此确定生成，不依赖 agent_steps 是否成功落库。
+            AnswerLinkNormalizer.rememberPlanId(context, result.getPlanId());
+            AnswerLinkNormalizer.rememberExamId(context, result.getExamId());
+
             Map<String, Object> resultMap = new LinkedHashMap<>();
             resultMap.put("planSaved", result.isPlanSaved());
             resultMap.put("examSaved", result.isExamSaved());

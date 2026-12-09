@@ -93,14 +93,12 @@
               </ul>
             </div>
 
-            <div v-if="parseArray(phase.resources).length" class="phase-field">
+            <div v-if="resourcesOf(phase).length" class="phase-field">
               <span class="field-label"><el-icon><Link /></el-icon>学习资源：</span>
               <ul class="field-list">
-                <li v-for="(item, i) in parseArray(phase.resources)" :key="i">
-                  <template v-if="typeof item === 'object' && item.url">
-                    <a :href="item.url" target="_blank" rel="noopener">{{ item.name || item.url }}</a>
-                  </template>
-                  <template v-else>{{ item }}</template>
+                <li v-for="(item, i) in resourcesOf(phase)" :key="i">
+                  <a v-if="item.url" :href="item.url" target="_blank" rel="noopener noreferrer">{{ item.name }}</a>
+                  <template v-else>{{ item.name }}</template>
                 </li>
               </ul>
             </div>
@@ -226,6 +224,45 @@ export default {
       } catch (e) {
         return []
       }
+    },
+
+    // 学习资源归一化：LLM 生成的 resources 形态不稳定——可能是字符串、{name,url} 对象，
+    // 也可能 url 为空串/空对象（如 "url": {}）。这里统一成 {name, url}：
+    // 有效 http(s) 链接才渲染为超链接，空 url 只保留名称，完全无信息的条目直接丢弃。
+    resourcesOf(phase) {
+      return this.parseArray(phase && phase.resources)
+        .map(item => this.normalizeResource(item))
+        .filter(Boolean)
+    },
+
+    normalizeResource(item) {
+      if (item === null || item === undefined) return null
+      if (typeof item === 'string') {
+        const name = item.trim()
+        if (!name) return null
+        const url = this.cleanResourceUrl(name)
+        return { name, url }
+      }
+      if (typeof item === 'object') {
+        const name = typeof item.name === 'string' ? item.name.trim() : ''
+        const url = this.cleanResourceUrl(item.url)
+        if (!name && !url) return null
+        return { name: name || url, url }
+      }
+      return null
+    },
+
+    // 资源链接清洗：非字符串（对象/数组）、空值与占位符一律视为无链接；
+    // 仅接受 http(s) 地址，避免 "{}"、"{planId}" 之类残值变成不可点击的空链接。
+    cleanResourceUrl(raw) {
+      if (typeof raw !== 'string') return ''
+      let url = raw.trim()
+      if (!url || url === '{}' || url === 'null' || url === 'undefined' || /^\{.*\}$/.test(url)) return ''
+      const md = url.match(/^\[[^\]]*\]\(([^)]+)\)$/)
+      if (md) {
+        url = md[1].trim()
+      }
+      return /^https?:\/\/\S+$/i.test(url) ? url : ''
     },
 
     async fetchLinkedExams() {

@@ -72,7 +72,7 @@ Agent 驱动的个人学习平台 —— 自研 ReAct Agent 主循环 + `langcha
 | `StartStudyPlanWorkflowTool` | `start_study_plan_workflow` | 启动 study_plan 工作流（600s 超时） |
 | `SaveStudyPlanTool` / `SaveExamTool` | `save_study_plan` / `save_exam` | 保存计划/测验 |
 | `CreateContainerTool` / `AppendToContainerTool` / `ReplaceInContainerTool` / `ReplaceContainerMetadataTool` / `RemoveFromContainerTool` | `create_container` 等 | JSON 容器分批构建工具 |
-| `ReadMemoryTool` / `WriteMemoryTool` / `ListMemoryTool` | `read_memory` / `write_memory` / `list_memory` | 长期记忆工具（WriteMemoryTool `shouldRegisterToMainAgent=false`，仅 Memory Worker 内部调用） |
+| `ReadMemoryTool` / `EditMemoryTool` / `ListMemoryTool` | `read_memory` / `edit_memory` / `list_memory` | 长期记忆工具（`EditMemoryTool` 为 str_replace 式局部替换，空 `old_string` 表示新建；`WriteMemoryTool` 已 `@Deprecated`，`ToolRegistry` 跳过注册） |
 
 当前技能（`agent/skill/skills/`）：`study_plan`（学习计划）、`exam`（知识测验），共享资源 `skills/_shared/references/batch-json-pattern.md`（分批构建 JSON 模式）。
 
@@ -113,11 +113,13 @@ Agent 驱动的个人学习平台 —— 自研 ReAct Agent 主循环 + `langcha
 
 **长期记忆（`agent/memory/longterm/`）**：
 - `workspace/MemoryWorkspace` — 受限沙盒，按 userId 隔离，物理位置 `files_store/memory/{userId}/`；沙盒越界校验（`..` 与绝对路径拒绝）
-- `workspace/MemoryTemplates` — V1 最小模板（Agent.md/User.md/Directory.md/Learning/Current.md + History 归档）
+- `workspace/MemoryTemplates` — V1 最小模板（Agent.md/User.md/Directory.md/Learning/Current/_template.md + History 归档）
+- `workspace/MemoryTextEditor` — 纯文本编辑工具：字面量匹配（非重叠 + 1-based 行号）、CRLF/LF 归一、frontmatter 探测（跳过 BOM/空行/前置 HTML 注释）、`updated_at` 定点刷新
+- `workspace/MemoryFileWriter` — 统一写入器：per-file 锁 + mtime/size CAS + 原子写；`editIfUnchanged` 支持"匹配替换"与"新建"（空 `old_string`），`Learning/Current/` 真实主题文件编辑后自动刷新 `updated_at`；`writeIfUnchanged` 已 `@Deprecated`
 - `injector/LongMemoryInjector` — 长期记忆常驻段装配：Directory 全文 + Agent/User/Current 头部摘要 + History 元信息
-- `worker/MemoryWorkerReActLoop` — Memory Worker ReAct 小循环，回答完成后异步触发，判断是否需长期化并调 read_memory/write_memory（只更新当前最新状态，不新增/删除 Section）
-- `tool/` — ReadMemoryTool / WriteMemoryTool / ListMemoryTool（Agent 可调用的记忆工具）
-- `MemoryController` — 用户入口（`/agent/memory/*`），用户写直接落盘，绕过异步 Memory Worker
+- `worker/MemoryWorkerReActLoop` — Memory Worker ReAct 小循环，回答完成后异步触发（历史实现，当前不在调用链上）
+- `tool/` — ReadMemoryTool / EditMemoryTool / ListMemoryTool（Agent 可调用的记忆工具）；`WriteMemoryTool` 已 `@Deprecated`，不再注册
+- `MemoryController` — 用户入口（`/agent/memory/*`），用户写直接落盘（整体覆盖），绕过异步 Memory Worker
 
 ### Langfuse 可观测性（agent 运行观测）
 

@@ -20,7 +20,12 @@ import tools.jackson.databind.ObjectMapper;
  * 整体覆盖写入指定长期记忆 Markdown。
  * <p>2026.08.06：开放给主 Agent（决策 7-A），写路径走 {@link MemoryFileWriter} 的 CAS（决策 8），
  * 写入 {@code Learning/Current/} 后触发超额主题归档（决策 4）。
+ *
+ * @deprecated 2026.12.09 起由 {@link EditMemoryTool}（{@code edit_memory}）取代：
+ *             局部修改走"匹配 + 替换"，新建文件用空 {@code old_string}，不再整体覆盖。
+ *             本类保留仅为历史回溯，{@code ToolRegistry} 会自动跳过 {@code @Deprecated}，不再注册到主 Agent。
  */
+@Deprecated
 @Slf4j
 @Component
 @RequiredArgsConstructor

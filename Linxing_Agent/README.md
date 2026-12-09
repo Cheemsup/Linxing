@@ -31,7 +31,7 @@ webconsole (Vue) ──/api 代理剥离──▶ Linxing_Agent (8080)
 - **渐进披露**：工具+技能数超过阈值（默认 5）时，LLM 仅看到 `resolve` 元工具，按需动态注入
 - **技能系统**：基于 `SKILL.md`（YAML frontmatter）声明式技能，按需加载
 - **三段式上下文管理**：Projection（Rewrite 纯规则 / Snip LLM ReAct / Summary 同步落盘）+ Redis Runtime Mirror 双 Hash 回溯
-- **长期记忆 Workspace**：按用户隔离的半结构化 Markdown 文件区，异步 Memory Worker ReAct 维护，用户可经 `/agent/memory` 直接编辑落盘
+- **长期记忆 Workspace**：按用户隔离的半结构化 Markdown 文件区，支持 str_replace 式局部编辑（`edit_memory` 匹配原文 + 替换，空 `old_string` 即新建），用户可经 `/agent/memory` 直接编辑落盘
 - **多 LLM 供应商管理**：注册中心统一管理 MiniMax / DeepSeek / GLM / Kimi 等，均走 OpenAI 兼容 API
 - **Langfuse 运行观测**：自定义 `ChatModelListener` 直连 OTel SDK，一次对话一条 Trace（generation / tool / RAG 检索 / 子 Agent span + session/user 关联），`enabled` 默认关闭零开销
 - **JWT 认证 + 多租户**：所有业务表带 `user_id`，拦截器统一鉴权
@@ -435,7 +435,7 @@ uvicorn app:app --host 0.0.0.0 --port 18000 / npm run serve
 | `start_study_plan_workflow` | 启动学习计划工作流 |
 | `save_study_plan` / `save_exam` | 持久化计划/测验（支持分批 container 模式） |
 | `create_container` / `append_to_container` / `remove_from_container` / `replace_in_container` / `replace_container_metadata` | JSON 容器分批构建 |
-| `read_memory` / `list_memory` | 长期记忆读取/列表（`write_memory` 仅 Memory Worker 内部调用，不注册到主 Agent） |
+| `read_memory` / `edit_memory` / `list_memory` | 长期记忆读取 / 局部编辑 / 列表（`edit_memory` 为匹配替换，空 `old_string` 表示新建；`write_memory` 已废弃、不再注册） |
 
 **已注册技能**（`src/main/resources/skills/`）：
 

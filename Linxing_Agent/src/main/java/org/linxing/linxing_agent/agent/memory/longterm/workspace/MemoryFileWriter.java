@@ -8,14 +8,17 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * 长期记忆文件统一写入器：CAS 冲突检测 + 原子写 + 旧版备份。
  *
- * <p>所有业务写路径（主 Agent {@code write_memory} / cron 合并 / 用户 HTTP 编辑）均收口到本类，
- * 解决用户与 Agent 并发改写同一 md 文件时的丢更新问题。
+ * <p>所有业务写路径（主 Agent {@code edit_memory} / cron 合并 / 用户 HTTP 编辑）均收口到本类，
+ * 解决用户与 Agent 并发改写同一 md 文件时的丢更新问题。主 Agent 的记忆写入口已由整体覆盖
+ * 改为 {@link #editIfUnchanged} 的"匹配 + 替换"语义，{@link #writeIfUnchanged} 仅留作历史调用。
  *
  * <p><b>CAS 策略（仅 Agent 写路径）</b>：Agent 写入前先 {@link #readBaseline} 记录 mtime+size 基线，
  * 落盘前在锁内再读一次基线比对，不符即冲突——直接放弃 Agent 本次写（用户赢，不写 sidecar，不自动合并）。
@@ -78,6 +81,46 @@ public class MemoryFileWriter {
     }
 
     /**
+     * 局部编辑/创建结果。
+     *
+     * <p>与 {@link WriteResult} 分开：编辑需要回传替换处数、行号、是否创建、时间戳刷新与换行归一信息，
+     * 便于工具层给出可操作的反馈。
+     */
+    public sealed interface EditResult {
+        /**
+         * 成功。
+         *
+         * @param replacements        本次替换处数（创建时为 0）
+         * @param firstLine           首个匹配的 1-based 行号（创建时为 0）
+         * @param created             是否为新建文件
+         * @param updatedAtRefreshed  是否刷新了 frontmatter 的 updated_at
+         * @param updatedAtValue      刷新后的时间戳（未刷新为 null）
+         * @param lineEndingNormalized 是否走了 CRLF/LF 归一兜底
+         * @param newBaseline         写后基线，供连续编辑复用、省一次 read
+         */
+        record Success(Path target, int replacements, int firstLine, boolean created,
+                       boolean updatedAtRefreshed, String updatedAtValue,
+                       boolean lineEndingNormalized, FileBaseline newBaseline) implements EditResult {}
+        /** 新旧内容相同，未落盘 */
+        record NoChange(Path target, FileBaseline currentBaseline) implements EditResult {}
+        /** 未匹配到 old_string */
+        record NoMatch(Path target, int fileLines, boolean lineEndingFallbackTried) implements EditResult {}
+        /** 匹配到多处但未开启 replace_all */
+        record Ambiguous(Path target, int occurrences, List<Integer> lineNumbers,
+                         int fileLines, boolean lineEndingFallbackTried) implements EditResult {}
+        /** CAS 冲突：读取后文件被改动，放弃本次写 */
+        record Conflict(Path target, FileBaseline expected, FileBaseline actual) implements EditResult {}
+        /** 编辑目标不存在 */
+        record FileMissing(Path target) implements EditResult {}
+        /** 新建目标已存在 */
+        record FileExists(Path target) implements EditResult {}
+        /** 目标不是普通文件 */
+        record NotAFile(Path target) implements EditResult {}
+        /** 跳过（如 old_string 为空等非法请求） */
+        record Skipped(Path target, String reason) implements EditResult {}
+    }
+
+    /**
      * Agent CAS 写。baseline 为 null 表示"文件必须不存在"（新建）。
      * <p>基线不符 → 返回 {@link WriteResult.Conflict}，Agent 放弃（不写 sidecar，不合并）。
      * <p>成功 → 旧版直接丢弃（不保留历史版本），再 temp+rename 原子写。
@@ -87,7 +130,10 @@ public class MemoryFileWriter {
      * @param baseline     Agent 读取时记录的基线（null 表示新建）
      * @param newContent   新内容
      * @return 写入结果
+     * @deprecated 2026.12.09 起由 {@link #editIfUnchanged} 取代；主 Agent 已改用 edit_memory。
+     *             本方法仅保留给已废弃的 {@code WriteMemoryTool} 与历史调用。
      */
+    @Deprecated
     public WriteResult writeIfUnchanged(Integer userId, String relativePath,
                                         FileBaseline baseline, String newContent) {
         Path target = memoryWorkspace.resolve(userId, relativePath);
@@ -125,6 +171,143 @@ public class MemoryFileWriter {
         } finally {
             lock.unlock();
         }
+    }
+
+    /**
+     * 局部编辑或新建长期记忆文件（str_replace 语义）。
+     *
+     * <p><b>创建语义</b>：{@code oldString} 为空时表示新建，文件必须不存在，
+     * {@code newString} 即全文；此时忽略 {@code baseline}（文件尚无可比对基线）。
+     *
+     * <p><b>编辑语义</b>：{@code baseline} 非空时按 mtime+size 做 CAS，不符即 {@link EditResult.Conflict}；
+     * {@code baseline} 为 null 时不做 CAS，但文件必须存在——这与 {@link #writeIfUnchanged} 的
+     * "null=新建"语义相反，调用方需注意。
+     *
+     * <p><b>匹配</b>：默认逐字精确匹配，要求唯一；仅当精确匹配为 0 时，才对 CRLF/LF 做归一兜底，
+     * 并在写回时还原文件原有的行尾风格。{@code replaceAll=true} 时替换全部非重叠匹配。
+     *
+     * <p><b>时间戳</b>：{@code Learning/Current/} 下非 {@code _} 前缀的主题文件会在替换完成后
+     * 自动刷新 frontmatter 的 {@code updated_at}（先替换后刷新，避免模型复制的旧时间戳失配）。
+     *
+     * <p>整个"读-匹配-写"在 per-file 锁内完成；写后返回新基线，供同一轮连续编辑复用。
+     *
+     * @param userId       用户 ID
+     * @param relativePath 相对路径
+     * @param oldString    要替换的原文（空/null 表示新建）
+     * @param newString    替换后的新文本（新建时为全文；null 按空串处理）
+     * @param replaceAll   是否替换全部匹配（false 时要求唯一）
+     * @param baseline     读取时的基线；null 表示不校验（但文件必须存在）
+     * @return 编辑结果
+     */
+    public EditResult editIfUnchanged(Integer userId, String relativePath,
+                                      String oldString, String newString,
+                                      boolean replaceAll, FileBaseline baseline) {
+        Path target = memoryWorkspace.resolve(userId, relativePath);
+        ReentrantLock lock = locks.computeIfAbsent(target, k -> new ReentrantLock());
+        lock.lock();
+        try {
+            boolean existed = Files.exists(target);
+            // oldString 为空 → 新建分支
+            if (oldString == null || oldString.isEmpty()) {
+                if (existed) {
+                    return Files.isRegularFile(target)
+                            ? new EditResult.FileExists(target)
+                            : new EditResult.NotAFile(target);
+                }
+                String content = newString == null ? "" : newString;
+                MemoryTextEditor.UpdatedAtRefresh refresh = refreshUpdatedAtIfTopic(relativePath, content);
+                atomicWrite(target, refresh.content());
+                log.info("[MemoryFileWriter] 新建记忆文件成功 userId={} path={}", userId, relativePath);
+                return new EditResult.Success(target, 0, 0, true,
+                        refresh.refreshed(), refresh.value(), false, FileBaseline.of(target));
+            }
+            // 编辑分支
+            if (!existed) {
+                return new EditResult.FileMissing(target);
+            }
+            if (!Files.isRegularFile(target)) {
+                return new EditResult.NotAFile(target);
+            }
+            if (baseline != null) {
+                FileBaseline actual = FileBaseline.of(target);
+                if (actual.lastModifiedMillis() != baseline.lastModifiedMillis()
+                        || actual.size() != baseline.size()) {
+                    log.warn("[MemoryFileWriter] 编辑 CAS 冲突 userId={} path={} expected={} actual={}",
+                            userId, relativePath, baseline, actual);
+                    return new EditResult.Conflict(target, baseline, actual);
+                }
+            }
+            String content = Files.readString(target);
+            String newText = newString == null ? "" : newString;
+            if (oldString.equals(newText)) {
+                // 新旧相同：不落盘、不刷新时间戳，避免模型重试循环
+                return new EditResult.NoChange(target, FileBaseline.of(target));
+            }
+
+            String workContent = content;
+            String workOld = oldString;
+            String workNew = newText;
+            MemoryTextEditor.MatchResult matches = MemoryTextEditor.findMatches(workContent, workOld);
+            boolean lineEndingFallbackTried = false;
+            boolean lineEndingNormalized = false;
+            // 仅精确匹配为 0 时才做 CRLF/LF 归一兜底
+            if (matches.count() == 0 && (workContent.indexOf('\r') >= 0 || workOld.indexOf('\r') >= 0)) {
+                lineEndingFallbackTried = true;
+                String lfContent = MemoryTextEditor.normalizeToLf(workContent);
+                String lfOld = MemoryTextEditor.normalizeToLf(workOld);
+                String lfNew = MemoryTextEditor.normalizeToLf(workNew);
+                MemoryTextEditor.MatchResult normalized = MemoryTextEditor.findMatches(lfContent, lfOld);
+                if (normalized.count() > 0) {
+                    workContent = lfContent;
+                    workOld = lfOld;
+                    workNew = lfNew;
+                    matches = normalized;
+                    lineEndingNormalized = true;
+                }
+            }
+
+            int fileLines = MemoryTextEditor.countLines(workContent);
+            if (matches.count() == 0) {
+                return new EditResult.NoMatch(target, fileLines, lineEndingFallbackTried);
+            }
+            if (matches.count() > 1 && !replaceAll) {
+                return new EditResult.Ambiguous(target, matches.count(), matches.firstLines(20),
+                        fileLines, lineEndingFallbackTried);
+            }
+
+            int firstLine = matches.matches().get(0).line();
+            String edited = replaceAll
+                    ? MemoryTextEditor.replaceAllLiteral(workContent, workOld, workNew)
+                    : MemoryTextEditor.replaceFirstAt(workContent, matches.matches().get(0), workOld, workNew);
+            // 归一后写回原文件的 CRLF 风格，避免整篇行尾被改写
+            if (lineEndingNormalized && MemoryTextEditor.hasCrlf(content)) {
+                edited = edited.replace("\n", "\r\n");
+            }
+            // 先替换、后刷新（old_string 可能正好指向旧 updated_at 行，以服务端时间为准）
+            MemoryTextEditor.UpdatedAtRefresh refresh = refreshUpdatedAtIfTopic(relativePath, edited);
+            atomicWrite(target, refresh.content());
+            int replacements = replaceAll ? matches.count() : 1;
+            log.info("[MemoryFileWriter] 编辑记忆成功 userId={} path={} replacements={} created=false",
+                    userId, relativePath, replacements);
+            return new EditResult.Success(target, replacements, firstLine, false,
+                    refresh.refreshed(), refresh.value(), lineEndingNormalized, FileBaseline.of(target));
+        } catch (MemoryAccessException e) {
+            throw e;
+        } catch (IOException e) {
+            throw new MemoryAccessException("编辑失败：" + relativePath, e);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * 仅对真实 Current 主题文件刷新 {@code updated_at}；其他路径原样返回。
+     */
+    private static MemoryTextEditor.UpdatedAtRefresh refreshUpdatedAtIfTopic(String relativePath, String content) {
+        if (!MemoryTextEditor.isCurrentTopicFile(relativePath)) {
+            return new MemoryTextEditor.UpdatedAtRefresh(content, false, null);
+        }
+        return MemoryTextEditor.refreshUpdatedAt(content, OffsetDateTime.now());
     }
 
     /**

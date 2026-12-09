@@ -157,7 +157,7 @@ public class MemoryWorkspace {
     /**
      * 整体覆盖写入指定相对路径的 Markdown。父目录自动创建。
      *
-     * @deprecated 业务写路径（主 Agent write_memory / cron / 用户 HTTP 编辑）请走
+     * @deprecated 业务写路径（主 Agent edit_memory / cron / 用户 HTTP 编辑）请走
      *             {@link MemoryFileWriter}（CAS 冲突检测 + 原子写 + 旧版备份）。
      *             <p>本方法仅供模板种入（{@link #initUserWorkspaceIfAbsent}）与重建
      *             （{@link #rebuildTemplates}）使用——它们覆盖为权威模板内容，无需 CAS/备份。

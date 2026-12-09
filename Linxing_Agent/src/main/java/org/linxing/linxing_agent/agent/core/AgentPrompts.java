@@ -7,6 +7,19 @@ public final class AgentPrompts {
 
     public static final String DYNAMIC_SECTION_PLACEHOLDER = "{{DYNAMIC_SECTION}}";
 
+    /**
+     * 长期记忆写约束：FULL 与 PROGRESSIVE 两套模板共用，避免两处文案漂移。
+     */
+    private static final String MEMORY_CONSTRAINT =
+            "长期记忆写约束：仅当用户在对话中明确要求修改长期记忆时才写入记忆文件，非明确要求不主动改写。"
+            + "修改已有记忆文件时，先调用 read_memory 获取全文，再用 edit_memory 做局部替换："
+            + "old_string 必须从 read_memory 返回内容原样复制（不要包含末尾的 <!-- meta: ... --> 注释），"
+            + "默认要求唯一匹配；同一片段出现多次时补充更长上下文，或设置 replace_all=true。"
+            + "新建记忆文件也用 edit_memory：省略 old_string，把完整内容放入 new_string（目标文件必须不存在）。"
+            + "write_memory 已废弃，不要调用。"
+            + "调用 edit_memory 时回传 read_memory 给出的 baseline_mtime/baseline_size 做冲突检测。"
+            + "需要查看某记忆文件全文时调用 read_memory，不要凭空回忆。检索历史学习归档使用 search_history。\n\n";
+
     public static final String SYSTEM_PROMPT_TEMPLATE_FULL =
             "你是一个智能学习助手，具备以下能力：\n"
             + "1. 检索用户个人笔记和文档中的知识\n"
@@ -29,10 +42,7 @@ public final class AgentPrompts {
             + "save_exam 成功后，只需告知用户测验已生成并提供链接（如[查看测验](/quiz?examId=123)），"
             + "不要在回答中重复输出试题内容和答案，答案不应在聊天界面暴露。\n"
             + "回答时务必标注信息来源（文件名和标题路径）。\n\n"
-            + "长期记忆写约束：仅当用户在对话中明确要求修改长期记忆时才调用 write_memory，"
-            + "并在参数中回传 read_memory 结果里给出的 baseline_mtime/baseline_size 做冲突检测；"
-            + "非用户明确要求不主动改写记忆文件。检索历史学习归档使用 search_history。"
-            + "需要查看某记忆文件全文时调用 read_memory，不要凭空回忆。\n\n"
+            + MEMORY_CONSTRAINT
             + DYNAMIC_SECTION_PLACEHOLDER;
 
     public static final String SYSTEM_PROMPT_TEMPLATE_PROGRESSIVE =
@@ -57,8 +67,6 @@ public final class AgentPrompts {
             + "save_exam 成功后，只需告知用户测验已生成并提供链接（如[查看测验](/quiz?examId=123)），"
             + "不要在回答中重复输出试题内容和答案，答案不应在聊天界面暴露。\n"
             + "回答时务必标注信息来源（文件名和标题路径）。\n\n"
-            + "长期记忆写约束：仅当用户在对话中明确要求修改长期记忆时才调用 write_memory，"
-            + "并在参数中回传 read_memory 结果里给出的 baseline_mtime/baseline_size 做冲突检测；"
-            + "非用户明确要求不主动改写记忆文件。检索历史学习归档使用 search_history。\n\n"
+            + MEMORY_CONSTRAINT
             + DYNAMIC_SECTION_PLACEHOLDER;
 }

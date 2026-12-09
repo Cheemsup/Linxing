@@ -44,6 +44,8 @@ env/
 !.env.example
 .env.local
 .env.*.local
+# 含密钥的 profile 配置放在 Linxing_Agent/config/ 下（Spring Boot 自动加载 ./config/），
+# 不进 resources 以免被打进 jar 随产物分发
 application-dev.yaml
 application-prod.yaml
 application-jwt.yaml

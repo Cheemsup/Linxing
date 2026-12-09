@@ -16,7 +16,7 @@ import java.util.List;
 /**
  * Current 主题注册表：维护 {@code Learning/Current/} 下最多 3 个主题文件的不变量。
  *
- * <p>触发时机：每次写路径（主 Agent {@code write_memory} / 用户 HTTP 编辑）成功写入
+ * <p>触发时机：每次写路径（主 Agent {@code edit_memory} / 用户 HTTP 编辑）成功写入
  * {@code Learning/Current/} 下文件后调用 {@link #checkAndEvictIfOverQuota}——
  * 若主题数超过 3，把 {@code started_at} 最老的主题归档到 History 并删除原文件。
  *

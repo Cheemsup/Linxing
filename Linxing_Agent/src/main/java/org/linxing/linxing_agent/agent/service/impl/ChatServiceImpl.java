@@ -201,7 +201,7 @@ public class ChatServiceImpl implements IChatService {
         patchMirrorStepChatMessageIds(sessionId, assistantMsg.getId());
 
         // 长期记忆改写不再对话后自动触发（决策 7）：仅用户主动 HTTP 编辑 /
-        // 用户在对话里显式让 Agent 调 write_memory 两条路径。cron 负责历史合并。
+        // 用户在对话里显式让 Agent 调 edit_memory 两条路径。cron 负责历史合并。
 
         return ChatResponse.builder()
                 .answer(result.getAnswer())

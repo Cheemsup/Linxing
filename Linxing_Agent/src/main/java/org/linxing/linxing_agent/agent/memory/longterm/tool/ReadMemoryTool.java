@@ -29,7 +29,9 @@ public class ReadMemoryTool implements Tool {
     private static final String WHEN_TO_USE = "当你需要读取某个长期记忆文件的完整内容时使用";
     private static final String DESCRIPTION = "读取当前用户长期记忆 Workspace 内指定 Markdown 文件的完整内容。"
             + "参数 path 为相对路径，如 Agent.md、Learning/Current/Java.md、History/2026-08/Java.md。"
-            + "返回内容末尾附带 mtime/size 基线，写入时回传 write_memory 做 CAS 冲突检测。";
+            + "返回内容末尾附带 <!-- meta: mtime=..., size=... --> 基线信息，它不是文件内容："
+            + "调用 edit_memory 时回传其中的 baseline_mtime/baseline_size 做 CAS 冲突检测，"
+            + "且 old_string 不要包含该注释。修改已有内容请用 edit_memory，不要整体重写。";
 
     private final MemoryWorkspace memoryWorkspace;
     private final MemoryFileWriter memoryFileWriter;
@@ -89,7 +91,7 @@ public class ReadMemoryTool implements Tool {
         try {
             memoryWorkspace.initUserWorkspaceIfAbsent(userId);
             String content = memoryWorkspace.read(userId, path);
-            // 末尾附带 mtime/size 基线，供 Agent 写入时回传 write_memory 做 CAS
+            // 末尾附带 mtime/size 基线，供 Agent 编辑时回传 edit_memory 做 CAS
             MemoryFileWriter.FileBaseline baseline = memoryFileWriter.readBaseline(userId, path);
             String result = content;
             if (baseline != null) {

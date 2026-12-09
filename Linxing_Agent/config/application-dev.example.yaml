@@ -1,0 +1,102 @@
+# 本地开发配置模板
+# 复制为 application-dev.yaml 后填入真实值：
+#   cp config/application-dev.example.yaml config/application-dev.yaml
+# 本文件不含任何真实密钥，可提交到仓库。
+#
+# 生产环境不使用此文件，配置全部通过环境变量注入（见 deploy/.env.example）。
+spring:
+  datasource:
+    url: jdbc:postgresql://127.0.0.1:5555/vectordb
+    username: postgres
+    password: 
+  data:
+    redis:
+      host: 127.0.0.1
+      port: 6379
+      password: 
+      database: 10
+
+rag:
+  store-path: ./files_store
+  vector-store:
+    host: localhost
+    port: 5555
+    database: vectordb
+    user: postgres
+    password: 
+    # embedding 输出向量维度，必须与 api.embedding 实际输出一致（bge-m3 固定 1024 维）
+    dimension: 1024
+  # ===== 硅基流动 Embedding / Rerank API（API KEY 待填）=====
+  api:
+    embedding:
+      enabled: true
+      base-url: https://api.siliconflow.cn/v1
+      api-key: 
+      model: BAAI/bge-m3                  # 固定输出 1024 维，需与 vector-store.dimension 一致
+      timeout-seconds: 120
+      max-retries: 2
+    reranker:
+      enabled: true
+      base-url: https://api.siliconflow.cn/v1
+      api-key: 
+      model: BAAI/bge-reranker-v2-m3
+      batch-size: 8
+      timeout-seconds: 120
+      max-retries: 2
+  # Python 文档解析服务（document_analysis_service / Docling）
+  python-service:
+    url: http://localhost:18000
+    timeout-seconds: 600
+    enabled: true
+    # Python 解释器路径（base 环境），用于启动/调用 Python 服务；不硬编码于代码，仅作配置
+    python-path:
+
+llm:
+  default-provider: deepseek
+  providers:
+    minimax:
+      model: MiniMax-M2.7
+      api-key: 
+      base-url: https://api.minimax.chat/v1
+      group-id: 
+    deepseek:
+      model: deepseek-v4-flash
+      api-key: 
+      base-url: https://api.deepseek.com
+      send-thinking: true
+    glm:
+      model: glm-4.6v-flash
+      api-key: 
+      base-url: https://open.bigmodel.cn/api/paas/v4
+    kimi:
+      model: moonshot-v1-8k
+      api-key: 
+      base-url: https://api.moonshot.cn/v1
+    other1:
+      model: MiniMax-M3
+      api-key: 
+      base-url: https://minnimax.chat/v1
+
+jwt:
+  secret-key: 
+  ttl: 18000000
+  token-name: Authorization
+
+agent:
+  memory:
+    longterm:
+      workspace:
+        root-dir: ./files_store/memory
+  web-search:
+    tavily:
+      api-key: 
+      max-results: 5
+
+langfuse:
+  enabled: true
+  endpoint: https://us.cloud.langfuse.com/api/public/otel/v1/traces
+  public-key:
+  secret-key: 
+  environment: ${LANGFUSE_ENVIRONMENT:dev}
+  version: ${LANGFUSE_VERSION:0.0.1-SNAPSHOT}
+  trace-offline-calls: false

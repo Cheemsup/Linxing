@@ -157,7 +157,7 @@ public class ToolRegistry implements ApplicationListener<ContextRefreshedEvent>,
     public String resolve(List<String> names) {
         List<ToolSpec> specs = resolveSpecs(names);
         if (specs.isEmpty()) {
-            return "未找到指定的工具，请先调用 catalog 查看可用列表。";
+            return "未找到指定的工具，请查看系统提示中的可用能力目录。";
         }
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < specs.size(); i++) {

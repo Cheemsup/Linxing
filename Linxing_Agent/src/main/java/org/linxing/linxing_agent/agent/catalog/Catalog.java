@@ -19,7 +19,8 @@ public class Catalog {
     private List<CatalogEntry> entries;
 
     /**
-     * 将目录格式化为 LLM 可读的文本，供 CatalogTool 返回
+     * 将目录格式化为 LLM 可读的文本。
+     * <p>只负责条目本身：是否需要 resolve 由调用方按披露模式决定，避免在目录里硬编码使用引导。
      */
     public String toPromptText() {
         if (entries == null || entries.isEmpty()) {
@@ -40,7 +41,6 @@ public class Catalog {
             }
             sb.append("\n");
         }
-        sb.append("如需使用某个工具或技能，请调用 resolve 获取其完整定义。");
         return sb.toString();
     }
 }

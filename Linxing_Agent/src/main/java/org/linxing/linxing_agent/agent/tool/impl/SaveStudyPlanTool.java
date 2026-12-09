@@ -39,19 +39,24 @@ public class SaveStudyPlanTool implements Tool {
     private static final String NAME = "save_study_plan";
     public static final String ATTR_SAVE_RESULT = "save_study_plan:last_result";
     private static final String DESCRIPTION = "将生成的学习计划保存到数据库，返回计划ID。"
-            + "模式选择规则：阶段数 ≤ 5 时使用一次性模式（直接传 title + goal + phases）；"
-            + "阶段数 > 5 时必须使用分批模式（先 create_container 再 append_to_container 最后传 container_id）。"
-            + "判断依据：用户明确要求超过5个阶段，或你计划生成超过5个阶段时，必须走分批模式。";
+            + "阶段数 ≤ 5 时一次性传入 title + goal + phases；"
+            + "阶段数 > 5 时必须先 create_container、再 append_to_container 分批追加，最后传 container_id。";
     private static final String BRIEF = "保存生成的学习计划到数据库";
     private static final String DISPLAY_LABEL = "保存学习计划";
-    private static final String WHEN_TO_USE = "当已生成完整的学习计划JSON后，必须调用此工具保存；"
-            + "仅在制定学习计划时使用，普通问答不需要。"
-            + "重要：如果用户要求生成超过5个阶段的学习计划，必须先调用 create_container 创建容器，"
-            + "再分批调用 append_to_container 追加阶段（每批1-3个），最后调用本工具传入 container_id 保存。"
-            + "不要尝试一次性生成超过5个阶段的 JSON，极易导致格式错误。";
+    private static final String WHEN_TO_USE = "仅由学习计划生成工作流内部调用，主循环不要直接使用。";
 
     private final StudyPlanServiceImpl studyPlanService;
     private final ObjectMapper objectMapper;
+
+    /**
+     * 不注册到主 Agent：学习计划统一由 {@code start_study_plan_workflow} 工作流生成并持久化，
+     * 本工具的 @Tool 入口只供工作流内的 PlanGenerationAgent 使用。
+     * 注册到主循环会让 LLM 绕过知识收集阶段直接保存计划。
+     */
+    @Override
+    public boolean shouldRegisterToMainAgent() {
+        return false;
+    }
 
     @Override
     public String name() {

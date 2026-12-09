@@ -69,10 +69,9 @@ public class LongMemoryInjector {
         sb.append("用户偏好（User.md 摘要）：\n").append(parts.get(USER_MD)).append("\n\n");
         sb.append("当前学习状态（Learning/Current/ 多主题摘要）：\n").append(currentSummary).append("\n\n");
         // Directory.md 全文注入（导航骨架 Agent/User/Learning 部分）
-        sb.append("Memory 目录（Directory.md 全文）：\n").append(directory).append("\n\n");
-        // History 部分不再注入元信息段（决策 6）：历史检索改由 search_history 工具按需进行
-        sb.append("如需查看某记忆文件全文，请使用 @相对路径 标记标注，或直接调用 read_memory 工具读取。"
-                + "检索已完成学习阶段的历史归档，请调用 search_history 工具。");
+        // History 部分不再注入元信息段（决策 6）：历史检索改由 search_history 工具按需进行，
+        // 读取/修改入口由系统提示词的长期记忆约束统一说明，此处不再重复。
+        sb.append("Memory 目录（Directory.md 全文）：\n").append(directory);
         return sb.toString();
     }
 

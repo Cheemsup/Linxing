@@ -24,9 +24,7 @@ import java.util.List;
 public class ResolveTool implements Tool {
 
     private static final String NAME = "resolve";
-    private static final String DESCRIPTION = "获取指定工具或技能的完整定义。"
-            + "当你已从目录中确定了需要使用的工具或技能，需要查看其完整定义时使用此工具。"
-            + "支持一次请求获取多个条目的定义。";
+    private static final String DESCRIPTION = "获取指定工具或技能的完整定义，支持一次请求多个条目。";
     private static final String BRIEF = "获取指定工具或技能的完整定义";
     private static final String DISPLAY_LABEL = "查找工具";
     private static final String WHEN_TO_USE = "当你已从目录中确定了需要使用的工具或技能，需要查看其完整定义时使用";
@@ -98,7 +96,7 @@ public class ResolveTool implements Tool {
         }
 
         if (resultText.length() == 0) {
-            resultText.append("未找到指定的工具或技能，请先调用 catalog 查看可用列表。");
+            resultText.append("未找到指定的工具或技能，请查看系统提示中的可用能力目录。");
         }
 
         return ToolCallResult.success(request.getToolCallId(), NAME, resultText.toString());

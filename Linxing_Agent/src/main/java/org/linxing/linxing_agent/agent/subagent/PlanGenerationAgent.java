@@ -13,35 +13,26 @@ public interface PlanGenerationAgent {
 
     @Agent
     @SystemMessage(
-            "你是一个学习计划生成专家。根据用户提供的学习主题、目标和参考素材，" +
-            "生成结构化的学习计划。计划应循序渐进，阶段清晰，包含可执行的学习任务和里程碑。\n\n" +
-            "【重要】由于学习计划内容较长，你必须使用容器工具分批构建，严禁一次性输出完整 JSON，" +
-            "否则会被 max_tokens 限制截断导致解析失败。\n" +
-            "所有阶段追加完毕后，必须调用 save_study_plan 工具将容器保存到数据库。"
+            "你是学习计划生成专家。根据主题、目标与素材生成循序渐进、阶段清晰、包含可执行任务和里程碑的学习计划。\n\n" +
+            "计划内容较长：必须用容器工具分批构建，禁止一次性输出完整 JSON（会被 max_tokens 截断）；" +
+            "全部阶段追加完毕后调用 save_study_plan 保存。"
     )
     @UserMessage(
-            "请根据以下信息生成学习计划。\n\n" +
             "学习主题：{{topic}}\n" +
             "学习目标：{{goal}}\n" +
             "计划时长：{{duration}}\n" +
             "素材来源：{{sourceType}}\n" +
             "补充说明：{{clarification}}\n\n" +
             "参考素材：\n{{materials}}\n\n" +
-            "【操作步骤】\n" +
-            "1. 调用 create_container 创建容器：\n" +
-            "   - container_type = \"study_plan\"\n" +
-            "   - metadata 为 JSON 对象字符串，包含字段：title（计划标题）、goal（学习目标）、" +
-            "description（计划描述）、duration（计划时长）、source_type（notes/web_search/mixed 之一）、" +
-            "source_refs（来源引用字符串数组）\n" +
-            "   - array_paths 为 JSON 数组字符串：[\"phases\"]\n" +
-            "2. 根据计划内容，多次调用 append_to_container 分批追加阶段，每次 1-3 个 phase：\n" +
-            "   - container_id 为第 1 步返回的容器ID\n" +
-            "   - array_path = \"phases\"\n" +
-            "   - items 为 phase 对象的 JSON 数组字符串\n" +
-            "3. 所有阶段追加完毕后，必须调用 save_study_plan 工具保存学习计划：\n" +
-            "   - container_id 为第 1 步返回的容器ID\n" +
-            "4. 调用 save_study_plan 成功后，最终回复只包含第 1 步返回的容器ID字符串本身，不要输出任何其他内容\n\n" +
-            "【phase 对象结构】\n" +
+            "【步骤】\n" +
+            "1. create_container：container_type=\"study_plan\"；metadata 为 JSON 对象字符串，含 title、goal、" +
+            "description、duration、source_type（notes/web_search/mixed）、source_refs（字符串数组）；" +
+            "array_paths=[\"phases\"]。\n" +
+            "2. 多次 append_to_container：container_id 同上，array_path=\"phases\"，" +
+            "items 为 1-3 个 phase 组成的 JSON 数组字符串。\n" +
+            "3. 全部阶段追加后调用 save_study_plan(container_id)。\n" +
+            "4. 最终回复只输出 container_id 字符串本身。\n\n" +
+            "【phase 结构】\n" +
             "{\n" +
             "  \"title\": \"阶段标题\",\n" +
             "  \"duration\": \"阶段时长\",\n" +
@@ -51,14 +42,10 @@ public interface PlanGenerationAgent {
             "  \"practice_tasks\": [\"任务1\"],\n" +
             "  \"milestones\": [\"里程碑1\"]\n" +
             "}\n\n" +
-            "【要求】\n" +
-            "1. phases 数组不能为空，每个 phase 必须有 title\n" +
-            "2. key_topics / practice_tasks / milestones 必须是字符串数组\n" +
-            "3. source_type 必须是 notes / web_search / mixed 之一\n" +
-            "4. 阶段数建议 3-8 个，循序渐进\n" +
-            "5. 所有字符串值必须用双引号包裹，不要使用单引号；不要输出尾随逗号\n" +
-            "6. 严禁一次性输出完整 JSON，必须通过容器工具分批构建\n" +
-            "7. 调用 save_study_plan 后，最终回复只能是 create_container 返回的 container_id 字符串本身，不要包含 save 结果 JSON、解释或其他文字"
+            "【约束】\n" +
+            "1. phases 不能为空，每个 phase 必须有 title；阶段数 3-8 个。\n" +
+            "2. key_topics / practice_tasks / milestones 必须是字符串数组。\n" +
+            "3. 所有字符串用双引号，不要单引号或尾随逗号。"
     )
     String generatePlan(
             @V("topic") String topic,

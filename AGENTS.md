@@ -70,11 +70,11 @@ Agent 驱动的个人学习平台 —— 自研 ReAct Agent 主循环 + `langcha
 | `WebSearchTool` | `web_search` | 联网搜索 |
 | `RagSearchTool` | `search_knowledge_base` | 检索个人知识库 |
 | `StartStudyPlanWorkflowTool` | `start_study_plan_workflow` | 启动 study_plan 工作流（600s 超时） |
-| `SaveStudyPlanTool` / `SaveExamTool` | `save_study_plan` / `save_exam` | 保存计划/测验 |
+| `SaveStudyPlanTool` / `SaveExamTool` | `save_study_plan` / `save_exam` | 保存计划/测验；`SaveStudyPlanTool` 仅工作流内部使用（`shouldRegisterToMainAgent()=false`），主循环一律走 `start_study_plan_workflow` |
 | `CreateContainerTool` / `AppendToContainerTool` / `ReplaceInContainerTool` / `ReplaceContainerMetadataTool` / `RemoveFromContainerTool` | `create_container` 等 | JSON 容器分批构建工具 |
-| `ReadMemoryTool` / `EditMemoryTool` / `ListMemoryTool` | `read_memory` / `edit_memory` / `list_memory` | 长期记忆工具（`EditMemoryTool` 为 str_replace 式局部替换，空 `old_string` 表示新建；`WriteMemoryTool` 已 `@Deprecated`，`ToolRegistry` 跳过注册） |
+| `ReadMemoryTool` / `EditMemoryTool` / `ListMemoryTool` / `SearchHistoryTool` | `read_memory` / `edit_memory` / `list_memory` / `search_history` | 长期记忆工具（`EditMemoryTool` 为 str_replace 式局部替换，空 `old_string` 表示新建；`WriteMemoryTool` 已 `@Deprecated`，`ToolRegistry` 跳过注册） |
 
-当前技能（`agent/skill/skills/`）：`study_plan`（学习计划）、`exam`（知识测验），共享资源 `skills/_shared/references/batch-json-pattern.md`（分批构建 JSON 模式）。
+当前技能（`agent/skill/skills/`）：`study_plan`（学习计划）、`exam`（知识测验）。**技能正文必须自包含**：`references/` 与 `assets/` 资源文件目前没有 LLM 可调的加载入口（`SkillRegistry.loadResource` 未被工具调用），`SkillRegistry.resolve` 也不再向模型列出资源路径。
 
 #### 多 Agent 工作流（`agent/subagent/`，基于 `langchain4j-agentic`）
 

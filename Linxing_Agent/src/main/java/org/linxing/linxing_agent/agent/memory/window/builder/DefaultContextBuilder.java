@@ -56,9 +56,6 @@ import java.util.stream.Collectors;
 @Component
 public class DefaultContextBuilder implements ContextBuilder {
 
-    private static final String SYSTEM_PROMPT_TEMPLATE_FULL = AgentPrompts.SYSTEM_PROMPT_TEMPLATE_FULL;
-    private static final String SYSTEM_PROMPT_TEMPLATE_PROGRESSIVE = AgentPrompts.SYSTEM_PROMPT_TEMPLATE_PROGRESSIVE;
-
     /**
      * 渐进式披露阈值：工具数 + 技能数超过此值即进入 progressiveMode（仅注入 resolve 工具，其余按需披露）。
      * <p>与 AgentExecutor 同源配置，保证本类内部判定的 progressiveMode 与外部执行路径一致。
@@ -313,38 +310,43 @@ public class DefaultContextBuilder implements ContextBuilder {
     }
 
     /**
-     * 动态构建系统提示词：注入【长期记忆】常驻段 + 【可用能力】目录 + 技能说明（按 progressiveMode）。
+     * 动态构建系统提示词：注入【长期记忆】常驻段 + 能力获取说明（按 progressiveMode）。
      * <p>progressiveMode 由 {@link #isProgressiveMode()} 内部判定，调用方无需传入。
-     * <p>Long Memory 段在【可用能力】之前，由 {@link LongMemoryInjector} 产出（Directory 全文 + Agent/User/Current 头部摘要）。
+     * <p><b>两种模式只差能力获取方式，避免重复披露：</b>
+     * <ul>
+     *   <li>渐进模式 — 只放目录（名称/简介/适用场景），完整定义由 resolve 按需注入，
+     *       ToolSpecification 也只含 resolve</li>
+     *   <li>全量模式 — 工具定义已随 ToolSpecification 全量下发，技能正文直接铺开，
+     *       不再重复列目录</li>
+     * </ul>
+     * <p>Long Memory 段在能力说明之前，由 {@link LongMemoryInjector} 产出（Directory 全文 + Agent/User/Current 头部摘要）。
      * userId 为空（如测试 / 无上下文场景）时跳过 Long Memory 段。
      */
     private String buildSystemPrompt(Integer userId) {
         boolean progressiveMode = isProgressiveMode();
-        List<CatalogEntry> allEntries = new ArrayList<>();
-        for (CatalogProvider provider : catalogProviders) {
-            allEntries.addAll(provider.catalogEntries());
-        }
-
-        // 过滤掉元工具（META_TOOLS），这些不作为目录内容向 LLM 披露
-        List<CatalogEntry> filtered = allEntries.stream()
-                .filter(e -> !Catalog.META_TOOLS.contains(e.getName()))
-                .collect(Collectors.toList());
-
         StringBuilder dynamicSection = new StringBuilder();
 
-        // 【长期记忆】段：在【可用能力】之前
+        // 【长期记忆】段：在能力说明之前
         String residentSection = longMemoryInjector.buildResidentSection(userId);//读取注入长期记忆的md文档内容
         if (!residentSection.isBlank()) {
             dynamicSection.append(residentSection).append("\n\n");
         }
 
-        if (!filtered.isEmpty()) {
-            Catalog catalog = new Catalog(filtered);//将工具目录内容写到system prompt
-            dynamicSection.append("【可用能力】\n").append(catalog.toPromptText()).append("\n\n");
-        }
-
-        if (!progressiveMode) {
-            // 非渐进模式：完整技能说明直接铺进 system prompt
+        if (progressiveMode) {
+            // 渐进模式：只披露目录，完整定义交给 resolve
+            List<CatalogEntry> allEntries = new ArrayList<>();
+            for (CatalogProvider provider : catalogProviders) {
+                allEntries.addAll(provider.catalogEntries());
+            }
+            List<CatalogEntry> filtered = allEntries.stream()
+                    .filter(e -> !Catalog.META_TOOLS.contains(e.getName()))
+                    .collect(Collectors.toList());
+            if (!filtered.isEmpty()) {
+                dynamicSection.append(new Catalog(filtered).toPromptText()).append("\n\n");
+                dynamicSection.append("使用某个工具或技能前，先调用 resolve 获取其完整定义。\n\n");
+            }
+        } else {
+            // 全量模式：工具定义已随 toolSpecs 下发，这里只铺技能正文
             List<String> allSkillNames = skillRegistry.getAllNames();
             if (!allSkillNames.isEmpty()) {
                 String resolved = skillRegistry.resolve(allSkillNames);
@@ -352,16 +354,11 @@ public class DefaultContextBuilder implements ContextBuilder {
                     dynamicSection.append("【可用技能完整说明】\n").append(resolved).append("\n\n");
                 }
             }
-            dynamicSection.append("所有工具和技能的完整定义已在上方提供，请直接使用。");
-        } else {
-            // 渐进模式：能力数过多，引导 LLM 先看目录、按需调 resolve 取定义
-            dynamicSection.append("由于可用工具和技能较多，请先查看上方目录了解可用能力。"
-                    + "如需使用某个工具或技能，请调用 resolve 获取其完整定义。");
+            dynamicSection.append("工具与技能的完整定义已随本轮请求提供，可直接调用。\n\n");
         }
 
-        String template = progressiveMode ? SYSTEM_PROMPT_TEMPLATE_PROGRESSIVE : SYSTEM_PROMPT_TEMPLATE_FULL;
-
-        return template.replace(AgentPrompts.DYNAMIC_SECTION_PLACEHOLDER, dynamicSection);
+        return AgentPrompts.SYSTEM_PROMPT_TEMPLATE
+                .replace(AgentPrompts.DYNAMIC_SECTION_PLACEHOLDER, dynamicSection);
     }
 
     @Override

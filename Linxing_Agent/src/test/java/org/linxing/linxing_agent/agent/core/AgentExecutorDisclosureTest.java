@@ -175,7 +175,7 @@ class AgentExecutorDisclosureTest {
     }
 
     @Test
-    @DisplayName("全量注入模式：buildSystemPrompt 应包含目录和技能正文（如有），不含渐进式引导")
+    @DisplayName("全量注入模式：buildSystemPrompt 应包含技能正文，不再重复披露能力目录")
     void testBuildSystemPromptFullInjectionMode() throws Exception {
         int totalCount = toolRegistry.size() + skillRegistry.size();
         System.out.println("当前注册: tool=" + toolRegistry.size()
@@ -189,15 +189,13 @@ class AgentExecutorDisclosureTest {
             assertNotNull(systemPrompt);
             assertFalse(systemPrompt.isBlank());
 
-            assertTrue(systemPrompt.contains("你是一个智能学习助手"),
+            assertTrue(systemPrompt.contains("你是临星学习助手"),
                     "应包含基础角色定义");
 
-            if (toolRegistry.size() > 0) {
-                assertTrue(systemPrompt.contains("可用能力"),
-                        "全量模式应包含可用能力目录");
-                assertFalse(systemPrompt.contains("由于可用工具和技能较多"),
-                        "全量模式不应出现渐进式引导文本");
-            }
+            assertFalse(systemPrompt.contains("可用能力目录"),
+                    "全量模式工具定义随 toolSpecs 下发，不应重复列目录");
+            assertFalse(systemPrompt.contains("先调用 resolve"),
+                    "全量模式不应出现渐进式引导文本");
 
             if (!skillRegistry.getAllNames().isEmpty()) {
                 assertTrue(systemPrompt.contains("可用技能完整说明"),
@@ -209,7 +207,7 @@ class AgentExecutorDisclosureTest {
     }
 
     @Test
-    @DisplayName("渐进披露模式：buildSystemPrompt 应包含目录但含渐进式引导文本")
+    @DisplayName("渐进披露模式：buildSystemPrompt 应包含目录与 resolve 引导")
     void testBuildSystemPromptProgressiveMode() throws Exception {
         setProgressiveMode(true);
         try {
@@ -217,13 +215,13 @@ class AgentExecutorDisclosureTest {
             assertNotNull(systemPrompt);
             assertFalse(systemPrompt.isBlank());
 
-            assertTrue(systemPrompt.contains("你是一个智能学习助手"),
+            assertTrue(systemPrompt.contains("你是临星学习助手"),
                     "应包含基础角色定义");
 
-            assertTrue(systemPrompt.contains("由于可用工具和技能较多"),
-                    "渐进模式应包含引导文本");
-            assertTrue(systemPrompt.contains("resolve"),
-                    "渐进模式引导文本应提及 resolve");
+            assertTrue(systemPrompt.contains("可用能力目录"),
+                    "渐进模式应包含能力目录");
+            assertTrue(systemPrompt.contains("先调用 resolve 获取其完整定义"),
+                    "渐进模式应包含 resolve 引导文本");
 
             assertFalse(systemPrompt.contains("可用技能完整说明"),
                     "渐进模式不应包含完整技能正文");

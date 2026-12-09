@@ -39,16 +39,12 @@ public class SaveExamTool implements Tool {
     private static final String NAME = "save_exam";
     public static final String ATTR_SAVE_RESULT = "save_exam:last_result";
     private static final String DESCRIPTION = "将生成的测验题目保存到数据库，返回测验ID。"
-            + "模式选择规则：题目数 ≤ 5 时使用一次性模式（直接传 title + questions）；"
-            + "题目数 > 5 时必须使用分批模式（先 create_container 再 append_to_container 最后传 container_id）。"
-            + "判断依据：用户明确要求超过5题，或你计划生成超过5题时，必须走分批模式。";
+            + "题目数 ≤ 5 时一次性传入 title + questions；"
+            + "题目数 > 5 时必须先 create_container、再 append_to_container 分批追加，最后传 container_id。";
     private static final String BRIEF = "保存生成的测验题目到数据库";
     private static final String DISPLAY_LABEL = "保存测验";
-    private static final String WHEN_TO_USE = "当已生成完整的测验题目JSON后，必须调用此工具保存；"
-            + "仅在生成测验时使用，普通问答不需要。"
-            + "重要：如果用户要求出超过5道题，必须先调用 create_container 创建容器，"
-            + "再分批调用 append_to_container 追加题目（每批1-3题），最后调用本工具传入 container_id 保存。"
-            + "不要尝试一次性生成超过5题的 JSON，极易导致格式错误。";
+    private static final String WHEN_TO_USE = "当已生成测验题目、需要保存到数据库时使用；"
+            + "题量超过 5 道时先用容器工具分批构建。";
 
     private final ExamServiceImpl examService;
     private final ObjectMapper objectMapper;

@@ -99,16 +99,15 @@ public class SkillRegistry implements ApplicationListener<ContextRefreshedEvent>
     public String resolve(List<String> names) {
         List<SkillInstructions> instructions = resolveInstructions(names);
         if (instructions.isEmpty()) {
-            return "未找到指定的技能，请先调用 catalog 查看可用列表。";
+            return "未找到指定的技能，请查看系统提示中的可用能力目录。";
         }
+        // 注：references/assets 资源文件当前没有加载入口（SkillRegistry.loadResource 未被工具调用），
+        // 技能正文必须自包含，因此这里不再向 LLM 列出无法读取的资源路径。
         return instructions.stream()
                 .map(instr -> "## 技能: " + instr.getName() + "\n\n"
                         + instr.getInstructions() + "\n\n"
                         + (instr.getToolNames() != null && !instr.getToolNames().isEmpty()
                         ? "关联工具: " + String.join(", ", instr.getToolNames()) + "\n\n"
-                        : "")
-                        + (instr.getResourcePaths() != null && !instr.getResourcePaths().isEmpty()
-                        ? "可用参考资源: " + String.join(", ", instr.getResourcePaths()) + "\n\n"
                         : ""))
                 .collect(Collectors.joining("---\n\n"));
     }

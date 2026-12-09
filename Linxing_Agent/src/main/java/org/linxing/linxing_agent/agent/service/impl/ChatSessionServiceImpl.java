@@ -99,7 +99,7 @@ public class ChatSessionServiceImpl implements IChatSessionService {
             return currentTitle;
         }
 
-        String prompt = "你是一个标题生成助手。请根据以下对话生成一个简短的中文标题（不超过12个字，不要加引号、不要加句号），只输出标题文本：\n"
+        String prompt = "生成一个简短的中文会话标题，不超过 12 个字，不要引号、句号、emoji 或其他符号，只输出标题文本：\n"
                 + "用户：" + truncate(firstUser, 200) + "\n"
                 + (firstAssistant != null ? "助手：" + truncate(firstAssistant, 200) : "");
 

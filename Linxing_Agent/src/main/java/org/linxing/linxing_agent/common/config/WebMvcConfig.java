@@ -37,7 +37,8 @@ public class WebMvcConfig implements WebMvcConfigurer {
                 .excludePathPatterns(
                         "/user/login",
                         "/user/register",
-                        "/assets/**"
+                        "/assets/**",
+                        "/health"          // 容器健康探针，无需认证
                 );
         log.info("自定义拦截器注册完成");
     }

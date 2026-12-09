@@ -13,6 +13,8 @@ import org.linxing.linxing_agent.user.exception.UsernameDuplicateException;
 import org.springframework.dao.DataAccessException;
 import org.springframework.transaction.TransactionSystemException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -117,6 +119,22 @@ public class GlobalExceptionHandler {
     public Result<Void> handleTransactionSystem(TransactionSystemException ex) {
         log.error("事务处理异常: {}", ex.getMessage(), ex);
         return Result.error("事务处理失败，请稍后重试");
+    }
+
+    /**
+     * 请求方法/媒体类型不匹配属于客户端用法错误（如探针用 GET 打 POST-only 接口），
+     * 只记 WARN 且不打堆栈——否则每轮探活都会刷一次完整 ERROR 堆栈。
+     */
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public Result<Void> handleMethodNotSupported(HttpRequestMethodNotSupportedException ex) {
+        log.warn("请求方法不支持: {}", ex.getMessage());
+        return Result.error("请求方法不支持");
+    }
+
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public Result<Void> handleMediaTypeNotSupported(HttpMediaTypeNotSupportedException ex) {
+        log.warn("请求媒体类型不支持: {}", ex.getMessage());
+        return Result.error("请求媒体类型不支持");
     }
 
     @ExceptionHandler(RuntimeException.class)

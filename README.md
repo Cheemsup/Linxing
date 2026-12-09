@@ -134,14 +134,7 @@ Linxing/
 
 ### 2. 配置环境变量
 
-后端 `application.yaml` 通过环境变量注入敏感信息。在 [Linxing_Agent/src/main/resources/](Linxing_Agent/src/main/resources/) 下创建 `application-dev.yaml`，填入：
-
-- `PG_HOST` / `PG_PORT` / `PG_DATABASE` / `PG_USER` / `PG_PASSWORD`
-- `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD`
-- `RAG_STORE_PATH`（文档与图片存储根目录，替代 OSS 服务）
-- `LLM_DEFAULT_PROVIDER` 对应大模型提供商的 `api-key` / `base-url` / `model` 等
-- `TAVILY_API_KEY`
-- `JWT_SECRET_KEY` / `JWT_TTL` / `JWT_TOKEN_NAME`
+后端敏感配置通过环境变量注入，各项含义见 [Linxing_Agent/config/application-dev.example.yaml](Linxing_Agent/config/application-dev.example.yaml)，复制为同目录的 `application-dev.yaml` 填入即可。
 
 ### 3. 启动 Python 文档解析服务
 
